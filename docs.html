@@ -314,6 +314,8 @@ table.mx td.x{color:var(--danger);font-weight:700}
 table.mx td.xr{position:relative}
 table.mx td.xr::after{content:'';position:absolute;right:1px;top:1px;border:4px solid transparent;border-top-color:var(--danger);border-right-color:var(--danger)}
 table.mx td.n{font-weight:700}
+table.mx .allo{white-space:nowrap;padding:0 3px;background:#fff}table.mx .allo button{font-size:11px;padding:2px 6px}
+@media print{table.mx .allo{display:none}}
 table.mx tr.g td{background:#eaf5ee;font-weight:600;color:#2d5a3a}
 table.mx tr.g td.s1{background:#eaf5ee}
 table.mx tr.tot td{background:#f3f5f8;font-weight:700}
@@ -434,6 +436,7 @@ body.simple table.mx td.dc{width:30px;min-width:30px;height:30px;font-size:18px}
   table.mx .s1{left:0!important}
   table.mx .s4{left:0!important;width:86px!important;min-width:86px!important;max-width:86px!important;font-weight:700}
   table.mx td.dc{width:30px;min-width:30px;height:32px;font-size:17px}
+  table.mx .allo button{font-size:13px;padding:5px 7px}
 }
 </style>
 <script>
@@ -451,6 +454,8 @@ function mxSlim(t){
       let hid = 0; for (let k = 0; k < cs; k++) if (HIDE.has(c + k)) hid++;
       if (hid === cs) cell.style.display = 'none'; else if (hid) cell.colSpan = cs - hid;
       c += cs; } });
+  // 「予定日に〇」の列は、右はしではなく氏名のすぐ右に（日付を右までずらさなくても押せるように）
+  [...t.rows].forEach(tr => { const a = tr.querySelector('.allo'); if (!a) return; const at = tr.querySelector('.s4') || tr.cells[0]; if (at && at !== a) at.after(a); });
 }
 addEventListener('DOMContentLoaded', () => { const m = document.getElementById('main'); if (!m) return;
   new MutationObserver(() => { if (innerWidth <= 820) document.querySelectorAll('table.mx:not([data-m])').forEach(mxSlim); }).observe(m, { childList:true, subtree:true }); });
@@ -820,6 +825,12 @@ function replaceData(d, msg){
 }
 
 /* ================= Dropboxの共有フォルダとの同期 ================= */
+// Dropbox が同じファイルを書き換えている最中に読み書きすると「…state had changed since it was read from disk」などで失敗するので、少し待ってやり直す
+const fsBusy = e => !!e && /InvalidState|NotReadable|NoModificationAllowed/.test(e.name || '');
+async function fsRetry(fn, n = 6){ for (let i = 0; ; i++){ try { return await fn(); } catch(e){ if (i >= n - 1 || !fsBusy(e)) throw e; await new Promise(r => setTimeout(r, 300 + i * 500)); } } }
+const fsRead = h => fsRetry(async () => { const f = await h.getFile(); return { text: await f.text(), mod: f.lastModified }; });
+const fsWrite = (h, data) => fsRetry(async () => { const w = await h.createWritable(); try { await w.write(data); await w.close(); } catch(e){ try { await w.abort(); } catch(_){} throw e; } });
+const fsErrMsg = e => fsBusy(e) ? 'Dropbox がファイルを書き換え中でした（少したつと自動でやり直します）' : (e && e.message || String(e));
 const DATA_FILE = '書類データ.json';
 /* ---- フォルダの場所（2026-12-14 アプリのフォルダを1つにまとめた） ----
    事務所：（セリオ）■事務　\■セリオ事務所アプリ\システム用（さわらない）\ルート表・書類作成
@@ -840,7 +851,7 @@ const SyncMove = {
     if (Sync.state === 'on') return;
     let dir; try { dir = await walkDir(root, [SYS_DIR, MY_PART]); } catch(e){ return; }
     if (!(await hasFile(dir, DATA_FILE))) return;
-    try { const d = JSON.parse(await (await (await dir.getFileHandle(DATA_FILE)).getFile()).text()); if (SyncMove.bad(d)) return; } catch(e){ return; }
+    try { const d = JSON.parse((await fsRead(await dir.getFileHandle(DATA_FILE))).text); if (SyncMove.bad(d)) return; } catch(e){ return; }
     Sync.dir = dir; await Sync.saveHandle(dir); await Sync.start();
   },
   // 共有フォルダが見つからないとき（フォルダを移したとき）：Dropbox のいちばん上のフォルダ（事務所で選んである）から、新しい場所を探してつなぎ直す
@@ -877,7 +888,7 @@ const Sync = {
   async connectPicked(dir){   // 選んだフォルダにつなぐ（まとめたフォルダを選んでも、中のこのアプリの分を探す）
     const fm = await findMyDir(dir); dir = fm.dir;
     let hasData = false, meta = {};
-    try { const f = await (await dir.getFileHandle(DATA_FILE)).getFile(); hasData = true; try { meta = JSON.parse(await f.text()).meta || {}; } catch(e){} } catch(e){}
+    try { const f = await fsRead(await dir.getFileHandle(DATA_FILE)); hasData = true; try { meta = JSON.parse(f.text).meta || {}; } catch(e){} } catch(e){}
     const bad = hasData && roleMismatch(meta);
     if (bad) return alert(bad);
     if (STAFF && !hasData) return alert(`「${dir.name}」フォルダには、まだ事務所からデータが届いていません。\nDropbox の「（セリオ）⇔…${STAFF}」の中の「${STAFF_SUB}」フォルダを選んでください。\n（それでも出るときは、事務所に「データを送ってください」と連絡してください）`);
@@ -903,10 +914,10 @@ const Sync = {
     clearInterval(this.poll); this.poll = setInterval(() => this.check(), 20000);   // スマホは通信を少なめに
     render(); AutoBk.daily();
   },
-  markDirty(){ this.ver++; if (this.state !== 'on') return; clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), 700); },
-  async readFile(name){ const fh = await this.dir.getFileHandle(name), f = await fh.getFile(); return { data: JSON.parse(await f.text()), mod: f.lastModified }; },
+  markDirty(){ this.ver++; if (this.state !== 'on' && this.state !== 'err') return; clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), 700); },
+  async readFile(name){ const f = await fsRead(await this.dir.getFileHandle(name)); return { data: JSON.parse(f.text), mod: f.mod }; },
   async check(){
-    if (this.state !== 'on' || this.busy) return;
+    if (this.busy || !(this.state === 'on' || (this.state === 'err' && this.dir && Date.now() - (this.errAt || 0) > 15000))) return;
     if (STAFF) Cal.read();
     try {
       const f = await (await this.dir.getFileHandle(DATA_FILE)).getFile();
@@ -917,7 +928,7 @@ const Sync = {
   },
   isConflict: name => name !== DATA_FILE && name.startsWith('書類データ') && name.endsWith('.json') && /競合|conflict/i.test(name),
   async sync(){
-    if (this.state !== 'on' || !this.dir) return;
+    if (!(this.state === 'on' || this.state === 'err') || !this.dir) return;
     if (this.busy){ clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), 500); return; }
     this.busy = true;
     const v0 = this.ver, beforeJ = JSON.stringify(S);
@@ -932,7 +943,7 @@ const Sync = {
       if (remote) merged = mergeData(S, normalize(remote.data)); else push = true;
       for await (const [name, h] of this.dir.entries()){
         if (h.kind !== 'file' || !this.isConflict(name)) continue;
-        try { merged = mergeData(merged, normalize(JSON.parse(await (await h.getFile()).text()))); await this.dir.removeEntry(name); push = true; }
+        try { merged = mergeData(merged, normalize(JSON.parse((await fsRead(h)).text))); await this.dir.removeEntry(name); push = true; }
         catch(e){ console.warn('競合コピーの取り込みに失敗', name, e); }
       }
       if (this.ver !== v0) merged = mergeData(S, merged);
@@ -940,14 +951,14 @@ const Sync = {
       const changed = JSON.stringify(merged) !== beforeJ;
       if (changed){ S = merged; reindex(); persist(); }
       if (push){
-        const fh = await this.dir.getFileHandle(DATA_FILE, { create:true }), w = await fh.createWritable();
-        await w.write(JSON.stringify(S)); await w.close();
-        this.lastMod = (await fh.getFile()).lastModified;
+        const fh = await this.dir.getFileHandle(DATA_FILE, { create:true });
+        await fsWrite(fh, JSON.stringify(S));
+        this.lastMod = (await fsRetry(() => fh.getFile())).lastModified;
       } else this.lastMod = remote.mod;
       this.synced = v0; this.lastSync = Date.now(); this.err = ''; this.state = 'on';
       if (changed){ this.refresh(); Staff.soon(); }
     } catch(e){
-      console.error(e); this.err = e.message || String(e);
+      console.error(e); this.err = fsErrMsg(e); this.errAt = Date.now();
       this.state = (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'ask' : 'err';
       if (e.name === 'RoleError'){ clearInterval(this.poll); this.dir = null; this.saveHandle(null); this.state = 'off'; alert(e.message + '\n共有を止めました。'); }
     } finally {
@@ -1077,18 +1088,18 @@ const Staff = {
   sig(d){ return JSON.stringify([d.payMine || null, ...COLLS.map(c => byId(d[c])), ...LISTS.filter(l => !OFFICE_LISTS.includes(l)).map(l => d[l]), d.deleted || {}, d.moved || {}]); },
   async syncOne(f){
     let prev = null;
-    try { const file = await (await f.sub.getFileHandle(DATA_FILE)).getFile(); prev = normalize(JSON.parse(await file.text())); }
+    try { prev = normalize(JSON.parse((await fsRead(await f.sub.getFileHandle(DATA_FILE))).text)); }
     catch(e){ if (e.name !== 'NotFoundError') { f.err = e.message; throw e; } }
     if (prev && prev.meta && prev.meta.role !== 'staff'){ f.err = '事務所用のデータが置かれています。送るのを止めました'; return; }
     const extras = [];   // Dropbox の競合コピー（消すのは施術者のアプリ）
-    for await (const [name, h] of f.sub.entries()) if (h.kind === 'file' && Sync.isConflict(name)){ try { extras.push(normalize(JSON.parse(await (await h.getFile()).text()))); } catch(e){} }
+    for await (const [name, h] of f.sub.entries()) if (h.kind === 'file' && Sync.isConflict(name)){ try { extras.push(normalize(JSON.parse((await fsRead(h)).text))); } catch(e){} }
     const before = JSON.stringify(S);
     for (const r of [prev, ...extras]) if (r) S = mergeData(S, this.incoming(f, r));
     if (JSON.stringify(S) !== before){ reindex(); persist(); Sync.markDirty(); Sync.refresh(); }
     const out = this.subsetFor(f, prev);
     if (!prev || this.sig(prev) !== this.sig(out)){
-      const fh = await f.sub.getFileHandle(DATA_FILE, { create:true }), w = await fh.createWritable();
-      await w.write(JSON.stringify(out)); await w.close();
+      const fh = await f.sub.getFileHandle(DATA_FILE, { create:true });
+      await fsWrite(fh, JSON.stringify(out));
     }
     f.last = Date.now(); f.err = '';
   },
@@ -1116,7 +1127,7 @@ const AutoBk = {
     if (this.where() === 'folder'){
       const d = await this.folder();
       for await (const [name, h] of d.entries()){ const e = h.kind === 'file' && this.parse(name);
-        if (e) out.push({ ...e, read: async () => JSON.parse(await (await h.getFile()).text()), remove: () => d.removeEntry(name) }); }
+        if (e) out.push({ ...e, read: async () => JSON.parse((await fsRead(h)).text), remove: () => d.removeEntry(name) }); }
     } else {
       for (const k of (await Sync.db('readonly', st => st.getAllKeys())) || []){ const e = typeof k === 'string' && k.startsWith('bk:') && this.parse(k.slice(3));
         if (e) out.push({ ...e, read: async () => JSON.parse(await Sync.db('readonly', st => st.get(k))), remove: () => Sync.db('readwrite', st => st.delete(k)) }); }
@@ -1127,8 +1138,8 @@ const AutoBk = {
     const n = new Date(), name = `書類_${dstr(n)}_${p2(n.getHours())}${p2(n.getMinutes())}${p2(n.getSeconds())}${kind ? '_' + kind : ''}.json`;
     const txt = JSON.stringify({ ...S, backupAt: n.getTime() });
     if (this.where() === 'folder'){
-      const fh = await (await this.folder()).getFileHandle(name, { create:true }), w = await fh.createWritable();
-      await w.write(txt); await w.close();
+      const fh = await (await this.folder()).getFileHandle(name, { create:true });
+      await fsWrite(fh, txt);
     } else await Sync.db('readwrite', st => st.put(txt, 'bk:' + name));
     return name;
   },
@@ -2106,7 +2117,7 @@ const Cal = {
   async read(){
     if (!STAFF || !Sync.dir) return;
     try { const f = await (await Sync.dir.getFileHandle(CAL_FILE)).getFile(); if (f.lastModified === this.mod) return;
-      this.data = JSON.parse(await f.text()); this.mod = f.lastModified;
+      const r = await fsRead(await Sync.dir.getFileHandle(CAL_FILE)); this.data = JSON.parse(r.text); this.mod = r.mod;
       try { localStorage.setItem('serio-docs-cal-' + STAFF, JSON.stringify(this.data)); } catch(e){}
       if (ui.tab === 'cal' && !dlg.open) render(); } catch(e){}
   },
@@ -2343,7 +2354,7 @@ function viewDoctor(){
     <span class="stat">この月が締切 <b>${due.length}</b> 名</span><span class="stat">作成済み <b>${made.length}</b> 枚</span><span class="spacer"></span>
     <button class="primary" data-act="dSeq" ${due.length ? '' : 'disabled'}>▶ 締切の人を質問形式で順番に作る</button>
     <button data-act="dPrintMonth" ${made.length ? '' : 'disabled'}>作成済みをまとめて印刷（${made.length}枚）</button>
-    <button data-act="dList" ${made.length + due.length ? '' : 'disabled'}>📋 一覧を印刷（確認用）</button></div>
+    <button data-act="dList" ${made.length + due.length ? '' : 'disabled'}>📋 一覧を印刷（確認用）</button>${STAFF ? '' : '<button data-act="dImport" title="各施術者のフォルダの「医師向け施術報告書」Excel から、生年月日・施術の内容・頻度・前回の報告書などを入れます（Excelは変更しません）">📥 医師向け報告書をExcelから入れる</button>'}</div>
     <div class="hint" style="margin-top:6px">同意書管理表と同じ考え方です：「${mdj(shiftMonth(mk, 2) + '-01')}付」の同意書の分は、<b>${+mk.slice(5)}月末が締切</b>・報告書の日付は${+shiftMonth(mk, 1).slice(5)}月の最初の施術日・${+shiftMonth(mk, 1).slice(5)}月のレセプトに添付。
       変形徒手矯正の人は毎月、それ以外は同意書の期限（6か月）ごとです。報告書を作ると「次の同意日」が自動で進みます。</div></div>
   ${tbl('⚠ 締切を過ぎています', groups.late, 'まだ報告書を作っていません')}
@@ -2490,14 +2501,80 @@ function viewPhotoCheck(){
       <td>${res}${c.note ? `<div class="hint" style="color:var(--warn)">${esc(c.note)}</div>` : ''}</td><td class="hint">${vs}</td>
       <td>${g.registered ? '<span class="tag ok">登録済み</span>' : g.p && c.date ? `<button class="small" data-act="cRegPhoto" data-v="${esc(g.gk)}">アプリに登録</button>` : ''}</td>
       <td class="act"><button class="small" data-act="cPhoto" data-v="${esc(g.gk)}">写真を見る</button>
+        ${c.read && !STAFF && g.p && photoFixes(g).length ? `<button class="small" data-act="cFix" data-v="${esc(g.gk)}">写真のとおりに直す</button>` : ''}
         ${c.read ? (g.ok ? '<span class="tag ok">確認済み</span>' : `<button class="small primary" data-act="cOk" data-v="${esc(c.key)}">確認済みにする</button>`) : ''}</td></tr>`; };
   return `<div class="card"><div class="toolbar" style="margin:0">
       <span class="stat">写真 <b>${all.length}</b> 名分</span><span class="stat">違いあり <b style="color:var(--danger)">${cnt('diff')}</b></span><span class="stat">違いなし <b>${cnt('same')}</b></span><span class="stat">未読み取り <b>${cnt('unread')}</b></span>
-      <span class="spacer"></span>${filterBar()}
+      <span class="spacer"></span>${!STAFF && (n => n ? `<button data-act="cHospBulk">病院名だけのちがい（${n}名）をまとめて直す</button>` : '')(photoHospOnly().length)}${filterBar()}
       <select data-f="cfilter"><option value="need" ${f === 'need' ? 'selected' : ''}>確認が必要な物</option><option value="diff" ${f === 'diff' ? 'selected' : ''}>違いあり</option><option value="unread" ${f === 'unread' ? 'selected' : ''}>未読み取り</option><option value="same" ${f === 'same' ? 'selected' : ''}>違いなし</option><option value="all" ${f === 'all' ? 'selected' : ''}>すべて</option></select></div>
     <div class="hint" style="margin-top:6px">Dropbox の「◆利用者情報」にある同意書の写真を Claude が読み取り、<b>前回の同意書</b>（前回の写真がなければ<b>アプリの登録内容</b>）と比べた結果です。診察日・同意日・同意区分は毎回変わるので比べません。
       新しい写真が入ったら、Claude に「同意書をチェックして」と頼んでください。最後の読み取り：${esc((window.CONSENT_READ.updatedAt || '').slice(0, 16).replace('T', ' ')) || '—'}</div></div>
   ${list.length ? `<table class="list"><thead><tr><th>担当</th><th>氏名</th><th>同意日</th><th>結果</th><th>比べた相手</th><th>アプリ</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : '<div class="empty">該当する同意書はありません</div>'}`;
+}
+/* 写真のとおりにアプリを直す（本人 2026-12-15「付けてください」）。写真の読み取りとアプリの登録内容を比べて、直せる項目を出す。
+   病院名・医師名は最初から✓、生年月日・変形徒手は写真を見て確かめてから✓（読みまちがいがあるため）。直したら確認済みにする */
+const pfMemo = h => (String(h || '').match(/[（(]※[^）)]*[）)]/) || [''])[0];   // 「(※通院日連絡)」などのメモは残す
+function pfBirth(t){
+  const m = String(t || '').normalize('NFKC').replace(/\s/g, '').match(/(明治|大正|昭和|平成|令和)(\d+|元)年(\d+)月(\d+)日/);
+  return m ? { era:m[1], birth:[m[2] === '元' ? 1 : +m[2], +m[3], +m[4]] } : null;
+}
+function photoFixes(g){
+  const p = g.p, r = g.cur && g.cur.read; if (!p || !r) return [];
+  const c = p.consent || {}, d = p.doctor || {}, out = [];
+  const near = (a, b) => { a = cmpNorm(a); b = cmpNorm(b); return !a || !b || a.includes(b) || b.includes(a); };
+  const rh = showVal(r.医療機関) === '（空欄）' ? '' : String(r.医療機関 || '').trim();
+  if (rh && !near(rh, c.hospital)) out.push({ k:'hosp', lb:'病院名', a:c.hospital || '（未登録）', b:rh, on:true,
+    apply:q => { const h = rh + pfMemo(q.consent && q.consent.hospital); q.consent = { ...(q.consent || {}), hospital:h }; if (q.doctor) q.doctor.hospital = h; } });
+  const rd = String(r.医師 || '').trim(), ad = c.doctor || d.name || '';
+  if (rd && !near(rd, ad)) out.push({ k:'doc', lb:'医師名', a:ad || '（未登録）', b:rd, on:true,
+    note:sp(ad).slice(0, 1) === sp(rd).slice(0, 1) && sp(ad).length === sp(rd).length ? '字のちがいです。写真で正しい方を確かめてください' : '医師が変わりました。報告書の宛名もこの医師になります',
+    apply:q => { q.consent = { ...(q.consent || {}), doctor:rd }; if (q.doctor) q.doctor.name = rd; } });
+  const pb = pfBirth(r.生年月日), bt = birthText(d);
+  if (pb && cmpNorm(bt) !== cmpNorm(pb.era + pb.birth[0] + '年' + pb.birth[1] + '月' + pb.birth[2] + '日')) out.push({ k:'birth', lb:'生年月日', a:bt || '（未登録）', b:pb.era + pb.birth[0] + '年' + pb.birth[1] + '月' + pb.birth[2] + '日', on:!bt,
+    note:bt ? '写真の読みまちがいのこともあります。写真かカルテで確かめてから✓を付けてください' : '',
+    apply:q => { q.doctor = q.doctor || { name:'', era:'昭和', birth:[], content:'', freq:null, office:'', practitioner:'', consentNext:'' }; q.doctor.era = pb.era; q.doctor.birth = pb.birth.slice(); } });
+  const hk = r.変形徒手 || [];
+  if (hk.length && !p.henkei) out.push({ k:'hk', lb:'変形徒手矯正', a:'なし', b:'あり（' + hk.join('・') + '）', on:false,
+    note:'写真の印をよく見てから✓を付けてください。変形徒手にすると、報告書が毎月になります（次の同意日' + (d.consentNext ? '：今は ' + jdate(d.consentNext) : '') + ' も確かめてください）。ルート表の種別も「変」にしてください',
+    apply:q => { q.henkei = true; q.henkeiParts = hk.length; } });
+  else if (hk.length && p.henkeiParts && hk.length !== p.henkeiParts) out.push({ k:'hkp', lb:'変形徒手の部位数', a:p.henkeiParts + '部位', b:hk.length + '部位（' + hk.join('・') + '）', on:false,
+    note:'写真で確かめてから✓を付けてください', apply:q => { q.henkeiParts = hk.length; } });
+  return out;
+}
+function openPhotoFix(gk){
+  const g = photoChecks().find(x => x.gk === gk); if (!g || !g.p) return;
+  const fx = photoFixes(g), c = g.cur;
+  const rows = fx.map((x, i) => '<tr><td><input type="checkbox" data-pf="' + i + '" ' + (x.on ? 'checked' : '') + '></td><td><b>' + esc(x.lb) + '</b></td><td>' + esc(x.a) + '</td><td><b style="color:var(--danger)">' + esc(x.b) + '</b>'
+    + (x.note ? '<div class="hint" style="color:var(--warn)">' + esc(x.note) + '</div>' : '') + '</td></tr>').join('');
+  openDialog(esc(g.name) + ' さん：写真のとおりにアプリを直す', '<div style="width:min(1100px,calc(96vw - 34px));display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">'
+    + '<div style="flex:1 1 420px;min-width:320px">'
+    + (fx.length ? '<div class="hint">✓の付いた項目を、写真（' + (c.date ? jdate(c.date) + '付' : '') + '）のとおりにします。直したら「確認済み」になります。</div>'
+      + '<table class="list" style="margin-top:8px"><thead><tr><th></th><th>項目</th><th>今のアプリ</th><th>写真</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      : '<b>アプリと写真でちがう所はありません</b><div class="hint">前回の同意書とのちがい（症状の関節など）は、お医者さんの書き方が変わっただけのことが多いので、確認済みにしてください。</div>')
+    + '</div><div style="flex:1 1 380px;min-width:300px;max-height:70vh;overflow:auto;text-align:center"><a href="' + imgURL(c.img) + '" target="_blank" title="クリックで大きく開く"><img src="' + imgURL(c.img) + '" style="max-width:100%;border-radius:4px;box-shadow:0 1px 6px rgba(0,0,0,.2)"></a></div></div>',
+    '<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="pf_ok">' + (fx.length ? '直して確認済みにする' : '確認済みにする') + '</button>');
+  $('#pf_ok').onclick = () => {
+    const pick = fx.filter((x, i) => (dlg.querySelector('[data-pf="' + i + '"]') || {}).checked);
+    commit(() => { const q = S.patients.find(y => y.id === g.p.id); if (q) for (const x of pick) x.apply(q); S.consentOk = { ...S.consentOk, [c.key]:todayStr() }; },
+      pick.length ? g.name + ' さんの ' + pick.map(x => x.lb).join('・') + ' を直して、確認済みにしました' : '確認済みにしました');
+    dlg.close();
+  };
+}
+// 病院名だけがちがう人（南須原医院→なすはら在宅診療所 など）をまとめて
+function photoHospOnly(){ return photoChecks().filter(g => g.p && g.state === 'diff' && g.diffs.every(d => d.lb === '保険医療機関名') && (f => f.length <= 1 && f.every(x => x.k === 'hosp'))(photoFixes(g))); }
+function photoHospBulk(){
+  const list = photoHospOnly(); if (!list.length) return;
+  const ch = list.map(g => ({ g, fx:photoFixes(g) }));
+  openDialog('病院名だけのちがいをまとめて直す', '<div style="width:min(760px,92vw)"><div class="hint">病院名だけがちがう人です（ほかの項目は同じ）。✓の付いた人の病院名を写真のとおりにして、確認済みにします。「(※通院日連絡)」などのメモは残します。</div>'
+    + '<table class="list" style="margin-top:8px"><thead><tr><th></th><th>患者</th><th>今のアプリ</th><th>写真</th></tr></thead><tbody>'
+    + ch.map((x, i) => '<tr><td><input type="checkbox" data-ph="' + i + '" checked></td><td><b>' + esc(x.g.name) + '</b><div class="hint">' + esc(x.g.staff) + '</div></td><td>' + (x.fx[0] ? esc(x.fx[0].a) : '<span class="hint">（もう直っています）</span>') + '</td><td>' + (x.fx[0] ? '<b>' + esc(x.fx[0].b) + '</b>' : '') + '</td></tr>').join('')
+    + '</tbody></table></div>', '<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="ph_ok">直して確認済みにする</button>');
+  $('#ph_ok').onclick = () => {
+    const pick = ch.filter((x, i) => (dlg.querySelector('[data-ph="' + i + '"]') || {}).checked);
+    commit(() => { const ok = { ...S.consentOk }; for (const x of pick){ const q = S.patients.find(y => y.id === x.g.p.id); if (q) for (const f of x.fx) f.apply(q); ok[x.g.cur.key] = todayStr(); } S.consentOk = ok; },
+      pick.length + '名の病院名を直して、確認済みにしました');
+    dlg.close();
+  };
 }
 function openPhoto(gk){
   const g = photoChecks().find(x => x.gk === gk); if (!g) return;
@@ -2509,7 +2586,7 @@ function openPhoto(gk){
     : c.read ? '<div class="card" style="margin-bottom:8px;padding:8px 12px"><span class="tag ok">✓ 違いなし</span>　診察日・同意日以外は同じ内容です</div>' : '<div class="card" style="margin-bottom:8px;padding:8px 12px">まだ読み取っていません。目で見比べるか、Claude に「同意書をチェックして」と頼んでください。</div>';
   openDialog(`${esc(g.name)} さんの同意書　<span class="hint" style="font-weight:400">${esc(g.facility)}・担当 ${esc(g.staff)}</span>`,
     `<div style="width:min(1320px,calc(96vw - 34px))">${diffs}<div class="pv" style="height:calc(94vh - 220px)">${pane(pr, '前回')}${pane(c, '今回')}</div></div>`,
-    `<span class="spacer" style="flex:1"></span>${c.read && !g.ok ? `<button class="primary" data-act="cOk" data-v="${esc(c.key)}">確認済みにする</button>` : ''}<button data-close>閉じる</button>`);
+    `<span class="spacer" style="flex:1"></span>${c.read && !STAFF && g.p && photoFixes(g).length ? `<button data-act="cFix" data-v="${esc(g.gk)}">写真のとおりに直す</button>` : ''}${c.read && !g.ok ? `<button class="primary" data-act="cOk" data-v="${esc(c.key)}">確認済みにする</button>` : ''}<button data-close>閉じる</button>`);
 }
 function consentListHTML(cd){
   const { renew, henkei } = consentTargets(cd), m = +cd.slice(5, 7);
@@ -2805,6 +2882,7 @@ function autoRoute(){
   const first = !S.routeSeen.length, seen = new Set(S.routeSeen), log = [];
   const byP = new Map(); for (const [rid, p] of R.link || []){ if (!byP.has(p.id)) byP.set(p.id, []); byP.get(p.id).push(R.rps.find(x => x.id === rid)); }
   const work = clone(S.patients), W = new Map(work.map(p => [p.id, p]));
+  let filled = 0;   // 書類の訪問曜日が空の人（〇×表の青いマスが出ない）に、ルート表の曜日を入れた数
   for (const [pid, rs] of byP){
     const p = W.get(pid); if (!p || !p.active) continue;
     const live = rs.filter(x => !x.status && x.n);
@@ -2819,6 +2897,7 @@ function autoRoute(){
       for (const x of live) x.ths.forEach((t, i) => cnt[t] = (cnt[t] || 0) + x.n - i);
       const th = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || '';
       look('rDays', days.join(), () => { if (days.join() !== p.visitDays.slice().sort((a, b) => a - b).join()){ log.push(`${p.name}：曜日 ${daysTxt(p.visitDays)} → ${daysTxt(days)}`); p.visitDays = days; } });
+      if (!p.visitDays.length && days.length){ p.visitDays = days.slice(); p.rDays = days.join(); filled++; }
       if (th) look('rTh', th, () => { if (doerOf(p) === th) return;
         const same = !p.doer || sp(p.doer) === sp(p.therapist);   // 担当＝施術する人なら担当ごと変える。請求の担当が別の人なら施術する人だけ
         log.push(`${p.name}：訪問する人 ${doerOf(p)} → ${th}`);
@@ -2831,6 +2910,7 @@ function autoRoute(){
     rName:r.raw, rFac:r.facility, rDays:r.days.join(), rTh:r.ths[0] || '', findings:{}, sites:SITES.slice(), visitDays:r.days.slice(), caremane:false, henkei:r.henkei, active:true, nippoOn:true,
     goal:'', policy:'', disease:'', addedBy:'ルート表', addedAt:todayStr() }] }).patients[0]);
   adds.forEach(p => log.push(`${p.name} さんを追加（ルート表に新しく入った人）`));
+  if (filled) log.push(`訪問曜日が「未設定」だった ${filled} 名に、ルート表の曜日を入れました（〇×表の青いマス）`);
   const seenNew = [...new Set([...S.routeSeen, ...R.rps.map(r => r.id)])];
   const changed = JSON.stringify(work) !== JSON.stringify(S.patients) || adds.length;
   if (!changed && !first && seenNew.length === S.routeSeen.length) return;
@@ -3389,7 +3469,7 @@ function mxWeek(p){
 }
 // 施設の番号：空なら、同じ施設のほかの人の番号を使う（個人宅は「-」）
 function mxFacNo(p){
-  const mx = p.mx || {}; if (mx.facNo) return mx.facNo;
+  const mx = p.mx || {}; if (mx.facNo) return mx.facNo; if (p.facNo) return p.facNo;   // p.facNo＝施設番号表から入れた番号
   const fac = mxFac(p); if (!fac) return '';
   const nos = new Set(S.patients.filter(q => q !== p && q.mx && q.mx.facNo && mxFac(q) === fac).map(q => q.mx.facNo));
   if (nos.size === 1) return [...nos][0];
@@ -3409,7 +3489,7 @@ function mxWho(th){
 }
 function viewMaru(){
   const mk = ui.xmonth, th = mxTherapist(), nd = daysIn(mk);
-  const top = `<div class="toolbar">${monthNav('xmonth')}<span class="spacer"></span>${!STAFF && mxTherapist() ? subTagOf(mxTherapist(), ui.xmonth) : ''}${STAFF ? '' : `<select data-f="xT"><option value="">担当を選ぶ</option>${mxThList().map(t => `<option ${ui.xT === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}</div>`;
+  const top = `<div class="toolbar">${monthNav('xmonth')}<span class="spacer"></span>${STAFF ? '' : '<button data-act="xKarte" title="「■カルテ番号（一般・生保）.xlsx」の一般管理表・生保管理表から、全員の登録番号（カルテ番号）を入れます">カルテ番号をExcelから入れる</button> <button data-act="xFacNo" title="「■メディカルク　施設番号表（住所録）.xlsx」から、〇×表の「施設の番号」を入れます">施設番号をExcelから入れる</button>'}${!STAFF && mxTherapist() ? subTagOf(mxTherapist(), ui.xmonth) : ''}${STAFF ? '' : `<select data-f="xT"><option value="">担当を選ぶ</option>${mxThList().map(t => `<option ${ui.xT === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}</div>`;
   if (!th) return top + `<div class="card"><b>右上で施術者を選んでください。</b><div class="hint">〇×表は施術者ごとに1枚です。</div></div>`;
   const list = mxPatients(mk), outside = mxOutside(mk), groups = mxGroups(list), recs = new Map(S.maru.filter(r => r.month === mk).map(r => [r.pid, r.d])), whys = new Map(S.maru.filter(r => r.month === mk && r.why).map(r => [r.pid, r.why]));
   const now = new Date(), tday = monthKey(now) === mk ? now.getDate() : 0;
@@ -3418,7 +3498,7 @@ function viewMaru(){
   let total = 0, body = '';
   for (const g of groups){
     const cnt = days.map(d => g.ps.filter(p => (recs.get(p.id) || {})[d] === '〇').length);
-    body += `<tr class="g"><td class="l s1" colspan="4">${esc(g.name)}</td><td colspan="5"></td>${cnt.map((c, i) => `<td class="${wc(i + 1)}">${c}</td>`).join('')}<td></td></tr>`;
+    body += `<tr class="g"><td class="l s1" colspan="4">${esc(g.name)}</td><td colspan="5"></td>${cnt.map((c, i) => `<td class="${wc(i + 1)}">${c}</td>`).join('')}<td></td><td class="allo"></td></tr>`;
     let bMerge = false;
     g.ps.forEach((p, i) => {
       const mx = p.mx || {}, d0 = recs.get(p.id) || {}, vd = new Set(p.visitDays), n = days.filter(d => d0[d] === '〇').length; total += n;
@@ -3428,11 +3508,11 @@ function viewMaru(){
       if (top) bMerge = no !== '-' && no !== '' && g.ps.slice(i, i + span).every(q => mxFacNo(q) === no);   // 同じ施設で番号が同じなら1つにまとめる（個人の「-」は行ごと）
       const kbc = /^般/.test(kb) ? 'kb-han' : /^変/.test(kb) ? 'kb-hen' : /^生/.test(kb) ? 'kb-sei' : '';
       body += `<tr>${top ? `<td class="l s1 fac" rowspan="${span}" title="${esc(fac)}">${esc(fac)}</td>` : ''}${!bMerge ? `<td class="s2">${esc(no)}</td>` : top ? `<td class="s2" rowspan="${span}">${esc(no)}</td>` : ''}
-        <td class="s3">${esc(mx.regNo || '')}</td>
+        <td class="s3">${esc(mxReg(p))}</td>
         <td class="l s4"><b class="pname" data-act="xInfo" data-v="${p.id}" title="〇×表の情報（番号・区分など）を直す">${esc(mxName(p))}</b>${p.active ? '' : ' <span class="tag">終了</span>'}${!STAFF && doerDiff(p) ? ` <span class="tag" title="〇×は ${esc(sp(p.doer))} さんが入力します">施術 ${esc(sp(p.doer))}</span>` : ''}</td>
         <td class="l sama">様${esc(mx.note || '')}</td><td class="${kbc}">${esc(kb)}</td><td class="${/温/.test(mx.on || '') ? 'onp' : ''}">${esc(mx.on || '')}</td><td>${esc(mx.parts || '')}</td><td class="wk">${esc(mxWeek(p))}</td>
         ${days.map(d => { const m = d0[d] || '', w = m === '×' ? ((whys.get(p.id) || {})[d] || '') : ''; return `<td class="dc ${vd.has(wdOf(mk, d)) ? 'v' : ''} ${m === '〇' ? 'o' : m === '×' ? 'x' : ''} ${w ? 'xr' : ''} ${d === tday ? 't' : ''}" data-act="xCell" data-v="${p.id}|${d}"${w ? ` title="${esc(w)}"` : ''}>${m}</td>`; }).join('')}
-        <td class="n">${n}</td></tr>`;
+        <td class="n">${n}</td><td class="allo">${(() => { const e = mxPlanDays(p, mk).filter(d => !d0[d]).length; return p.visitDays.length ? `<button class="small" data-act="xAllO" data-v="${p.id}" ${e ? '' : 'disabled'} title="${e ? '今日までの訪問曜日で空いている日（' + e + '日）に〇を付けます。×の日はそのままです' : mxUpTo(mk) ? '今日までの予定日は、みんな〇か×が入っています' : 'まだ先の月です'}">予定日に〇</button>` : '<span class="hint" title="訪問曜日が入っていません">—</span>'; })()}</td></tr>`;
     });
   }
   const who = mxWho(th), canDb = !STAFF && Staff.state === 'on' && who.f;
@@ -3444,14 +3524,15 @@ function viewMaru(){
       <span class="stat"><b>${esc(STAFF || th)}</b> さん</span><span class="stat">患者 <b>${list.length}</b> 名</span><span class="stat">〇 合計 <b>${total}</b> 回</span>
       <span class="spacer"></span>
       ${canDb ? '<button data-act="xFromDb">Dropboxの〇×表から取り込む</button>' : ''}
+      ${(() => { const e = mxAllPlan(list, mk); return `<button data-act="xAllOAll" ${e.days ? '' : 'disabled'} title="${e.days ? '表の全員（' + e.people + '名）の、今日までの訪問曜日で空いている日（合わせて' + e.days + 'マス）に〇を付けます。×の日はそのままです' : mxUpTo(mk) ? '今日までの予定日は、みんな〇か×が入っています' : 'まだ先の月です'}">全員の予定日に〇</button>`; })()}
       <button data-act="xImport">Excelの〇×表を取り込む</button>
       <button class="primary" data-act="xSave" ${list.length ? '' : 'disabled'}>📄 Excelを作る（${monthLabel(mk)}）</button></div>
-    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。薄い青のマス＝訪問曜日。名前を押すと、番号・区分・並び順などを直せます。<br>
+    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。薄い青のマス＝訪問曜日。ふだんはその日に〇を付けてください。まとめて付けたいときは、右はしの「予定日に〇」（その人だけ）か、上の「全員の予定日に〇」で、<b>今日まで</b>の訪問曜日の空いている日に〇が付きます（×の日はそのまま）。名前を押すと、番号・区分・並び順などを直せます。<br>
       並び・施設名・番号・氏名の書き方は、取り込んだ〇×表のとおりです。Excelは「${MX_SUFFIX}」を付けた新しいファイルとして保存し、今までの〇×表のExcelは変更しません。</div></div>
   ${list.length ? `<div class="mxwrap"><table class="mx"><thead>
-    <tr><th class="s1" colspan="2" rowspan="2">施設名</th><th class="s3" rowspan="2">登録番号</th><th class="s4" rowspan="2">氏名</th><th colspan="3" rowspan="2"></th><th rowspan="2">部位数</th><th>日</th>${days.map(d => `<th class="${wc(d)}">${d}</th>`).join('')}<th rowspan="2">回数</th></tr>
+    <tr><th class="s1" colspan="2" rowspan="2">施設名</th><th class="s3" rowspan="2">登録番号</th><th class="s4" rowspan="2">氏名</th><th colspan="3" rowspan="2"></th><th rowspan="2">部位数</th><th>日</th>${days.map(d => `<th class="${wc(d)}">${d}</th>`).join('')}<th rowspan="2">回数</th><th rowspan="2" class="allo">まとめて</th></tr>
     <tr><th>曜日</th>${days.map(d => `<th class="${wc(d)}">${WEEK[wdOf(mk, d)]}</th>`).join('')}</tr></thead>
-    <tbody>${body}<tr class="tot"><td class="l s1" colspan="4">合計</td><td colspan="5"></td>${days.map(d => `<td class="${wc(d)}"></td>`).join('')}<td>${total}</td></tr></tbody></table></div>${mxWhyList(list, whys, mk)}`
+    <tbody>${body}<tr class="tot"><td class="l s1" colspan="4">合計</td><td colspan="5"></td>${days.map(d => `<td class="${wc(d)}"></td>`).join('')}<td>${total}</td><td class="allo"></td></tr></tbody></table></div>${mxWhyList(list, whys, mk)}`
     : `<div class="empty">この月の〇×表にはまだ誰もいません。「Excelの〇×表を取り込む」で今までの表を読み込むと、並び・施設名・番号がそのまま入ります。</div>`}
   ${outside.length ? `<div class="card" style="margin-top:12px"><b>〇×表に入っていない、${esc(STAFF || th)}さん担当の患者（${outside.length}名）</b>
     <div class="hint">表に入れる人は「表に入れる」、施術が終わった人は「終了しました」、自分の担当でない人は「担当ではありません」を押してください（事務所に伝わります）。</div>
@@ -3479,7 +3560,7 @@ function openMaruInfo(pid){
     <label>グループ</label><input type="text" id="x_g" value="${esc(mx.group || MX_DEF_GROUP)}" list="x_gl"><datalist id="x_gl">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
     <label>施設名</label><input type="text" id="x_fac" value="${esc(mx.fac || '')}" placeholder="${esc(p.facility)}">
     <label>施設の番号</label><div>${noSelect} <span class="hint" style="display:none">${autoNo ? `空のときは同じ施設の番号（${esc(autoNo)}）を使います` : '個人宅は「-」'}</span></div>
-    <label>登録番号</label><input type="text" id="x_reg" value="${esc(mx.regNo || '')}" style="width:120px">
+    <label>登録番号</label><input type="text" id="x_reg" value="${esc(mxReg(p))}" style="width:120px">
     <label>氏名</label><input type="text" id="x_nm" value="${esc(mx.name || '')}" placeholder="${esc(p.name)}">
     <label>「様」のあとのメモ</label><input type="text" id="x_note" value="${esc(mx.note || '')}" placeholder="例）(台東区)　【郵】">
     <label>区分</label><div><input type="text" id="x_kb" value="${esc(mx.kubun || '')}" list="x_kbl" style="width:90px"><datalist id="x_kbl"><option value="般"><option value="変4"><option value="変2"><option value="生"></datalist></div>
@@ -3511,6 +3592,39 @@ function mxWhyList(list, whys, mk){
   const g = new Map(); for (const r of rows){ const k = r.p.id + '|' + r.w; if (!g.has(k)) g.set(k, { p:r.p, w:r.w, ds:[] }); g.get(k).ds.push(r.d); }
   return `<div class="card" style="margin-top:10px"><b>× の理由（${monthLabel(mk)}）</b><span class="hint">　スマホの予定から × をつけたときに入ります</span>
     <table class="list" style="margin-top:6px"><tbody>${[...g.values()].map(x => `<tr><td><b>${esc(mxName(x.p))}</b></td><td>${x.ds.map(d => +mk.slice(5) + '/' + d).join('・')}</td><td style="color:var(--danger)">${esc(x.w)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+// 予定日＝その月の、訪問曜日の日
+// 予定日＝その月の、訪問曜日の日のうち今日まで（先の日には付けない）
+const mxUpTo = mk => { const t = new Date(), m = monthKey(t); return mk < m ? daysIn(mk) : mk === m ? t.getDate() : 0; };
+const mxPlanDays = (p, mk) => Array.from({ length:mxUpTo(mk) }, (_, i) => i + 1).filter(d => p.visitDays.includes(wdOf(mk, d)));
+// 表の全員：まだ空いている予定日
+function mxAllPlan(list, mk){
+  const out = []; let days = 0;
+  for (const p of list){ const r = maruOf(p.id, mk), cur = (r && r.d) || {}, add = mxPlanDays(p, mk).filter(d => !cur[d]); if (add.length){ out.push({ p, add }); days += add.length; } }
+  return { out, days, people:out.length };
+}
+function mxAllOAll(){
+  const mk = ui.xmonth, e = mxAllPlan(mxPatients(mk), mk);
+  if (!e.days) return toast('今日までの予定日は、みんな〇か×が入っています');
+  if (!confirm('表の全員の、今日までの予定日に〇を付けます。\n' + e.people + '名・合わせて ' + e.days + 'マス\n\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
+  commit(() => {
+    for (const { p, add } of e.out){
+      let r = maruOf(p.id, mk);
+      if (!r){ r = { id:'x:' + p.id + ':' + mk, pid:p.id, month:mk, d:{} }; S.maru.push(r); }
+      for (const d of add) if (!r.d[d]) r.d[d] = '〇';
+    }
+  }, e.people + '名の予定日（' + e.days + 'マス）に〇を付けました');
+}
+function mxAllO(pid){
+  const p = P.get(pid), mk = ui.xmonth; if (!p) return;
+  const r0 = maruOf(pid, mk), cur = (r0 && r0.d) || {}, add = mxPlanDays(p, mk).filter(d => !cur[d]);
+  if (!add.length) return toast('今日までの予定日は、みんな〇か×が入っています');
+  if (!confirm(p.name + ' さんの、今日までの予定日 ' + add.length + '日（' + add.join('・') + '日）に〇を付けます。\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
+  commit(() => {
+    let r = maruOf(pid, mk);
+    if (!r){ r = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(r); }
+    for (const d of add) if (!r.d[d]) r.d[d] = '〇';
+  }, p.name + ' さんの予定日 ' + add.length + '日に〇を付けました');
 }
 function mxToggle(v){
   const [pid, d] = v.split('|'), mk = ui.xmonth;
@@ -3619,6 +3733,248 @@ function parseMaruSheet(sheets, fileName){
     return { sheet:sh.name, mk, rows };
   }
   return null;
+}
+/* カルテ番号（〇×表の「登録番号」）：事務の「■カルテ番号（一般・生保）.xlsx」の 一般管理表・生保管理表 から入れる（本人 2026-12-15）。
+   一般はその番号、生保は頭に1を付ける（生保管理表の1125 → 11125。今までの〇×表と同じ）。患者に p.karte として持ち、〇×表の登録番号が空なら p.karte を使う。
+   名前で合わせる（(変)(生)・空白・﨑/崎などの字のちがいは同じとみる）。終了でない行を先に、一般と生保の両方あれば生保の人は生保。Excelは読むだけ */
+const mxReg = p => (p.mx && p.mx.regNo) || p.karte || '';
+const KARTE_V = { '﨑':'崎', '髙':'高', '惠':'恵', '邊':'辺', '邉':'辺', '澤':'沢', '濱':'浜', '齋':'斎', '齊':'斉', '冨':'富', '櫻':'桜', '嶌':'島', '嶋':'島', '德':'徳', '𠮷':'吉', '廣':'広', '國':'国', '榮':'栄', '實':'実', '眞':'真', '曻':'昇' };
+const karteKey = s => String(s || '').replace(/\(.*?\)|（.*?）/g, '').replace(/[\s　]/g, '').replace(/./gu, c => KARTE_V[c] || c);
+function karteParse(sheets){
+  const out = [];
+  for (const sh of sheets){
+    const sei = /生保管理/.test(sh.name); if (!sei && !/一般管理/.test(sh.name)) continue;
+    const rows = {}; for (const [ref, v] of Object.entries(sh.cells)){ const [r, c] = refRC(ref); (rows[r] ||= {})[c] = String(v ?? '').trim(); }
+    const hr = Object.keys(rows).map(Number).sort((a, b) => a - b).find(r => Object.values(rows[r]).some(v => /カルテ/.test(v))); if (hr == null) continue;
+    const H = rows[hr], col = re => +(Object.keys(H).find(c => re.test(H[c])) ?? -1);
+    const cNo = col(/カルテ/), cNm = col(/^氏名/), cEnd = col(/^終了$/), cTh = col(/^担当$/), cFac = col(/^施設/);
+    for (const [r, R] of Object.entries(rows)){
+      if (+r <= hr || !R[cNm] || !/^\d+$/.test(R[cNo] || '')) continue;
+      out.push({ kind:sei ? '生保' : '一般', no:R[cNo], reg:(sei ? '1' : '') + R[cNo], raw:R[cNm], key:karteKey(R[cNm]), end:!!(R[cEnd] || ''), fac:R[cFac] || '', th:R[cTh] || '' });
+    }
+  }
+  return out;
+}
+function karteMatch(p, rows){
+  const k = karteKey(p.name); let c = rows.filter(e => e.key === k), fuzzy = false;
+  if (!c.length){   // 1字だけちがう（和江／和枝など）は、確かめてもらう候補
+    c = rows.filter(e => e.key.length === k.length && e.key[0] === k[0] && [...e.key].filter((ch, i) => ch !== [...k][i]).length === 1); fuzzy = true;
+  }
+  if (!c.length) return null;
+  const live = c.filter(e => !e.end); if (live.length) c = live;
+  const sei = payIsSei(p), pref = c.filter(e => (e.kind === '生保') === sei), other = pref.length && pref.length < c.length ? c.filter(e => !pref.includes(e)) : [];
+  if (pref.length) c = pref;
+  return { ...c.sort((a, b) => +b.no - +a.no)[0], fuzzy, both:other.map(e => e.kind + '管理表 ' + e.no).join('・') };   // 一般と生保の両方にある人は確かめてもらう
+}
+function karteImport(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx';
+  inp.onchange = async () => {
+    let sheets; try { sheets = await readXlsx(await inp.files[0].arrayBuffer()); } catch(e){ return alert('読めませんでした：' + e.message); }
+    const rows = karteParse(sheets);
+    if (!rows.length) return alert('「一般管理表」「生保管理表」のシートが見つかりませんでした。「■カルテ番号（一般・生保）.xlsx」を選んでください。');
+    const list = [], none = []; let same = 0;
+    for (const p of S.patients.filter(p => p.active !== false)){
+      const m = karteMatch(p, rows); if (!m){ none.push(p); continue; }
+      const cur = mxReg(p);
+      if (cur === m.reg){ if (p.karte !== m.reg) list.push({ p, m, cur, quiet:true }); else same++; continue; }
+      list.push({ p, m, cur, on:!cur && !m.fuzzy && !m.both });
+    }
+    list.sort((a, b) => (a.on ? 1 : 0) - (b.on ? 1 : 0));   // 確かめてほしい人を上に
+    const show = list.filter(x => !x.quiet);
+    const tr = (x, i) => `<tr><td><input type="checkbox" data-kr="${i}" ${x.on ? 'checked' : ''}></td><td><b>${esc(x.p.name)}</b><div class="hint">${esc(x.p.facility || '')}・${esc(sp(x.p.therapist) || '')}</div></td>
+      <td>${x.cur ? esc(x.cur) : '<span class="hint">（空）</span>'}</td><td><b>${esc(x.m.reg)}</b><div class="hint">${x.m.kind}管理表 ${esc(x.m.no)}「${esc(x.m.raw)}」${x.m.end ? '・終了' : ''}</div></td>
+      <td>${x.m.fuzzy ? '<span class="tag warn">名前の字がちがう</span>' : x.m.both ? `<span class="tag warn">${esc(x.m.both)} にもいる</span>` : x.cur ? '<span class="tag warn">番号がちがう</span>' : '<span class="tag ok">空なので入れる</span>'}</td></tr>`;
+    openDialog('カルテ番号を入れる', `<div style="width:min(760px,92vw)">
+      <div class="hint">✓の付いた人の「登録番号」（〇×表）に、Excelのカルテ番号を入れます。生保の人は頭に1が付きます（生保管理表の1125 → 11125）。Excelは変更しません。</div>
+      <div style="margin:8px 0">同じ番号が入っている人：${same + list.filter(x => x.quiet).length}名${none.length ? `　／　Excelに見つからない人：${none.map(p => esc(p.name)).join('、')}` : ''}</div>
+      ${show.length ? `<table class="list"><thead><tr><th></th><th>患者</th><th>今の番号</th><th>Excelの番号</th><th></th></tr></thead><tbody>${list.map((x, i) => x.quiet ? '' : tr(x, i)).join('')}</tbody></table>
+        <div class="hint" style="margin-top:6px">「名前の字がちがう」「番号がちがう」「…にもいる」の人は、同じ人か確かめてから✓を付けてください。</div>` : '<b>入れる番号はありません。全員入っています。</b>'}</div>`,
+      `<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="kr_ok">入れる</button>`);
+    $('#kr_ok').onclick = () => {
+      const pick = list.filter((x, i) => x.quiet || (dlg.querySelector(`[data-kr="${i}"]`) || {}).checked);
+      const n = pick.filter(x => !x.quiet).length;
+      commit(() => { for (const x of pick){ const q = S.patients.find(y => y.id === x.p.id); q.karte = x.m.reg; if (q.mx) q.mx.regNo = x.m.reg; } }, n ? `${n}名のカルテ番号を入れました` : 'そのままです');
+      dlg.close();
+    };
+  };
+  inp.click();
+}
+/* 施設の番号（〇×表の左から2列目）：提携治療院共通の「■メディカルク　施設番号表（住所録）.xlsx」（NO.・名前・住所・電話）から入れる（本人 2026-12-15）。
+   アプリの施設名と表の名前を合わせる：まず名前全体、つぎに種類（住宅型有料老人ホーム・シルバーホームなど）を除いた名前、①・Ⅱ・２・弐番館は数字にそろえる。
+   2つ以上に当たる・当たらない施設は、一覧で選んでもらう。患者に p.facNo として持ち、〇×表の番号が空なら使う。Excelは読むだけ */
+const facNoKey = s => String(s || '').replace(/[①Ⅰⅰ]/g, '1').replace(/[②Ⅱⅱ]/g, '2').replace(/[③Ⅲⅲ]/g, '3').normalize('NFKC').replace(/[\s　]/g, '').replace(/弐番館|ホーム/g, '').replace(/(\d)\1+$/, '$1').replace(/咲き/g, '咲');
+function facNoParse(sheets){
+  const out = [];
+  for (const sh of sheets){
+    const rows = {}; for (const [ref, v] of Object.entries(sh.cells)){ const [r, c] = refRC(ref); (rows[r] ||= {})[c] = String(v ?? '').trim(); }
+    const hr = Object.keys(rows).map(Number).sort((a, b) => a - b).find(r => /^NO/i.test(rows[r][0] || '')); if (hr == null) continue;
+    for (const [r, R] of Object.entries(rows)){
+      if (+r <= hr || !/^\d+$/.test(R[0] || '') || !R[2]) continue;
+      const full = R[2].replace(/\s+/g, ' ').trim(), core = full.includes(' ') ? full.slice(full.lastIndexOf(' ') + 1) : full;
+      out.push({ no:R[0], name:full, zip:R[4] || '', addr:R[6] || '', tel:R[8] || '', kFull:facNoKey(full), kCore:facNoKey(core) });
+    }
+  }
+  return out;
+}
+function facNoMatch(fac, rows){
+  const k = facNoKey(fac); if (!k || /^個人/.test(fac)) return [];
+  for (const test of [r => r.kFull === k, r => r.kCore === k, r => r.kFull.endsWith(k) || r.kCore.startsWith(k) || (k.length >= 3 && r.kFull.startsWith(k)), r => k.startsWith(r.kCore) && r.kCore.length >= 2 && k.length - r.kCore.length <= 2]){
+    const c = rows.filter(test); if (c.length) return c;
+  }
+  return [];
+}
+function facNoImport(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx';
+  inp.onchange = async () => {
+    let sheets; try { sheets = await readXlsx(await inp.files[0].arrayBuffer()); } catch(e){ return alert('読めませんでした：' + e.message); }
+    const rows = facNoParse(sheets);
+    if (!rows.length) return alert('「NO.」の列がある施設番号表が見つかりませんでした。「■メディカルク　施設番号表（住所録）.xlsx」を選んでください。');
+    const facs = new Map();
+    for (const p of S.patients.filter(p => p.active !== false)){ const f = mxFac(p); if (!f || /^個人/.test(f)) continue; if (!facs.has(f)) facs.set(f, []); facs.get(f).push(p); }
+    const list = [...facs].map(([fac, ps]) => {
+      const c = facNoMatch(fac, rows), curs = [...new Set(ps.map(p => (p.mx && p.mx.facNo) || p.facNo || '').filter(Boolean))];
+      const pick = c.length === 1 ? c[0].no : '', same = pick && curs.length === 1 && curs[0] === pick && ps.every(p => p.facNo === pick);
+      return { fac, ps, c, curs, pick, same, on:!!pick && !curs.length };
+    }).filter(x => !x.same).sort((a, b) => (a.on ? 1 : 0) - (b.on ? 1 : 0) || a.fac.localeCompare(b.fac, 'ja'));
+    const opt = (x, r) => `<option value="${r.no}" ${x.pick === r.no ? 'selected' : ''}>${r.no}　${esc(r.name)}</option>`;
+    const tr = (x, i) => `<tr><td><input type="checkbox" data-fn="${i}" ${x.on ? 'checked' : ''}></td><td><b>${esc(x.fac)}</b><div class="hint">患者 ${x.ps.length}名</div></td>
+      <td>${x.curs.length ? esc(x.curs.join('・')) : '<span class="hint">（空）</span>'}</td>
+      <td><select data-fns="${i}" style="max-width:320px"><option value="">（選ぶ）</option>${(x.c.length > 1 ? x.c : []).map(r => opt(x, r)).join('')}${x.c.length > 1 ? '<option disabled>──────</option>' : ''}${rows.map(r => opt(x, r)).join('')}</select>
+        ${x.c.length === 1 ? `<div class="hint">${esc(x.c[0].addr)}</div>` : ''}</td>
+      <td>${!x.c.length ? '<span class="tag warn">表に見つからない</span>' : x.c.length > 1 ? '<span class="tag warn">どれか選ぶ</span>' : x.curs.length ? '<span class="tag warn">番号がちがう</span>' : '<span class="tag ok">空なので入れる</span>'}</td></tr>`;
+    openDialog('施設の番号を入れる', `<div style="width:min(820px,92vw)">
+      <div class="hint">✓の付いた施設の患者全員に、〇×表の「施設の番号」を入れます（個人宅は「-」のまま）。Excelは変更しません。</div>
+      ${list.length ? `<table class="list" style="margin-top:8px"><thead><tr><th></th><th>アプリの施設名</th><th>今の番号</th><th>施設番号表</th><th></th></tr></thead><tbody>${list.map(tr).join('')}</tbody></table>
+        <div class="hint" style="margin-top:6px">「表に見つからない」「どれか選ぶ」「番号がちがう」の施設は、右で選んでから✓を付けてください。</div>` : '<b>入れる番号はありません。全部の施設に入っています。</b>'}</div>`,
+      `<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="fn_ok">入れる</button>`);
+    dlg.querySelectorAll('[data-fns]').forEach(sel => sel.onchange = () => { const cb = dlg.querySelector(`[data-fn="${sel.dataset.fns}"]`); if (cb) cb.checked = !!sel.value; });
+    $('#fn_ok').onclick = () => {
+      const pick = list.map((x, i) => ({ x, no:(dlg.querySelector(`[data-fns="${i}"]`) || {}).value, on:(dlg.querySelector(`[data-fn="${i}"]`) || {}).checked })).filter(y => y.on && y.no);
+      commit(() => { for (const { x, no } of pick) for (const p of x.ps){ const q = S.patients.find(y => y.id === p.id); q.facNo = no; if (q.mx) q.mx.facNo = no; } }, pick.length ? `${pick.length}か所の施設の番号を入れました` : 'そのままです');
+      dlg.close();
+    };
+  };
+  inp.click();
+}
+/* 医師向け報告書（各施術者の「■医師への施術報告書」の Excel）から、報告書の中身を入れる（本人 2026-12-15）。
+   Dropbox の（セリオ）⇔○○ フォルダの中の「医師向け施術報告書 …xlsx」を全部読む（読むだけ）。シートの形は石坂さんの Excel と同じ（I12 氏名・J13〜 生年月日・I14 施術の内容・I16 頻度…）。
+   患者ごとに一番新しい報告書を使い、空いている項目（生年月日・施術の内容・頻度・施術者・施術所・医師名）だけ入れる。
+   「次の同意日」より前の同意日の報告書は、過去の報告書として1枚だけ入れる（次に作るとき「前回」になる）。同意日・締切は変えない */
+const drZ = s => String(s ?? '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+const drNum = v => { const m = drZ(v).match(/\d+/); return m ? +m[0] : null; };
+const drClean = v => String(v ?? '').replace(/\r/g, '').replace(/[ \t　]+$/gm, '').trim();
+function drFileDate(name){
+  const m = drZ(name).match(/(20\d\d)[.\-年](\d{1,2})[.\-月]+(\d{1,2})/);
+  return m ? m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0') : '';
+}
+function drParse(sheets, file){
+  const consentFor = drFileDate(file), out = [];
+  for (const sh of sheets){
+    const c = sh.cells, name = drClean(c.I12); if (!name) continue;
+    const prevLayout = drClean(c.I18) === '前回';
+    const birth = ['J','K','L','M','N','O','P','Q'].map(k => c[k + '13']).filter(v => v != null && /\d/.test(drZ(v))).map(drNum).slice(0, 3);
+    const row = prevLayout ? 29 : 26, ry = drNum(c['B' + row]), rm = drNum(c['D' + row]), rd = drNum(c['F' + row]);
+    let cur = drClean(prevLayout ? c.N19 : c.I18), prev = prevLayout ? drClean(c.I19) : '';
+    const draft = !cur && !!prev; if (draft){ cur = prev; prev = ''; }
+    out.push({ file, sheet:sh.name, consentFor:draft ? '' : consentFor, fileDate:consentFor, name, key:karteKey(name),
+      doctorName:drClean(c.A4).replace(/\s*医師\s*様?$/, ''), era:drClean(c.I13) || '', birth, content:drClean(c.I14), freq:drNum(c.I16),
+      practitioner:drClean(c[prevLayout ? 'K34' : 'K31']), addr:drClean(c['K' + (row + 1)]),
+      date:ry && rm && rd ? (2018 + ry) + '-' + String(rm).padStart(2, '0') + '-' + String(rd).padStart(2, '0') : '',
+      prev, cur, special:drClean(c[prevLayout ? 'I25' : 'I22']) });
+  }
+  return out;
+}
+async function drListFiles(root, onDir){
+  const files = [], minYear = new Date().getFullYear() - 3;
+  const walk = async (dir, path, depth) => {
+    for await (const [n, h] of dir.entries()){
+      if (h.kind === 'directory'){ if (depth < 3 && !/^\./.test(n)) await walk(h, path + '/' + n, depth + 1); continue; }
+      if (!/医師向け.*報告書.*\.xlsx$/i.test(n) || /^~\$|アプリ作成/.test(n)) continue;
+      const d = drFileDate(n); if (d && +d.slice(0, 4) < minYear) continue;
+      files.push({ h, path:path + '/' + n, name:n, d });
+    }
+  };
+  for await (const [n, h] of root.entries()){
+    if (h.kind !== 'directory' || !/⇔/.test(n)) continue;
+    onDir && onDir(n); await walk(h, n, 1);
+  }
+  return files.sort((a, b) => (b.d || '').localeCompare(a.d || ''));
+}
+async function doctorImport(){
+  let root = Staff.state === 'on' && Staff.root ? Staff.root : null;
+  if (!root){
+    if (!window.showDirectoryPicker) return alert('「⚙ 詳細設定」→「施術者とのやりとり」で Dropbox のフォルダを選んでから使ってください。');
+    if (!confirm('Dropbox の一番上のフォルダ（「（セリオ）⇔1関口」などが入っているフォルダ）を選んでください。')) return;
+    try { root = await showDirectoryPicker({ mode:'read' }); } catch(e){ return; }
+  }
+  openDialog('医師向け報告書をExcelから入れる', '<div style="width:min(520px,90vw)" id="dr_prog">施術者のフォルダを探しています…</div>', '<span class="spacer"></span><button data-close>やめる</button>');
+  const prog = t => { const el = $('#dr_prog'); if (el) el.textContent = t; };
+  let files;
+  try { files = await drListFiles(root, n => prog(n + ' を探しています…')); } catch(e){ return prog('読めませんでした：' + fsErrMsg(e)); }
+  if (!files.length) return prog('「医師向け施術報告書」の Excel が見つかりませんでした。Dropbox の一番上のフォルダを選んでいるか確かめてください。');
+  const pts = S.patients.filter(p => p.active !== false), keys = new Map(pts.map(p => [karteKey(p.name), p]));
+  const recs = new Map(), bad = [];
+  for (let i = 0; i < files.length; i++){
+    if (!dlg.open) return;   // やめた
+    prog('読んでいます… ' + (i + 1) + ' / ' + files.length + '　' + files[i].name);
+    try {
+      const f = await fsRetry(() => files[i].h.getFile());
+      for (const r of drParse(await readXlsx(await f.arrayBuffer()), files[i].name)){
+        r.path = files[i].path; if (!keys.has(r.key)) continue;
+        (recs.get(r.key) || recs.set(r.key, []).get(r.key)).push(r);
+      }
+    } catch(e){ bad.push(files[i].name); }
+  }
+  const list = [], none = [];
+  for (const p of pts){
+    const rs = (recs.get(karteKey(p.name)) || []).sort((a, b) => (b.fileDate || '').localeCompare(a.fileDate || '') || (b.date || '').localeCompare(a.date || ''));
+    if (!rs.length){ if (!(p.doctor && p.doctor.birth && p.doctor.birth.length)) none.push(p); continue; }
+    const d = p.doctor || {}, top = rs.find(r => r.birth.length) || rs[0];
+    const fill = {};
+    if (!(d.birth && d.birth.length) && top.birth.length){ fill.birth = top.birth; if (top.era) fill.era = top.era; }
+    if (!d.content && top.content) fill.content = top.content;
+    if (d.freq == null && top.freq) fill.freq = top.freq;
+    if (!d.practitioner && top.practitioner) fill.practitioner = top.practitioner;
+    if (!d.name && top.doctorName) fill.name = top.doctorName;
+    if (!d.office && top.addr){ const z = a => drZ(a).replace(/[\s－ー‐-]/g, ''), o = S.offices.find(o => o.addr && z(o.addr) === z(top.addr)); if (o) fill.office = o.id; }
+    // 前回の報告書：次の同意日より前の同意日で、まだアプリにない一番新しいもの
+    const next = d.consentNext || '';
+    const past = rs.find(r => r.consentFor && r.cur && (!next || r.consentFor < next));
+    const have = past && S.doctor.some(x => x.pid === p.id && (x.consentFor === past.consentFor || (x.cur && x.cur === past.cur)));
+    const addRep = past && !have && !doctorsOf(p.id).some(x => (x.consentFor || '') > past.consentFor) ? past : null;
+    const excelDone = next ? rs.find(r => r.consentFor === next && r.cur && (!past || r.cur !== past.cur)) : null;
+    if (!Object.keys(fill).length && !addRep) continue;
+    list.push({ p, top, fill, addRep, excelDone });
+  }
+  const what = x => [x.fill.birth ? '生年月日' : '', x.fill.content ? '施術の内容' : '', x.fill.freq ? '頻度' : '', x.fill.practitioner ? '施術者' : '', x.fill.office ? '施術所' : '', x.fill.name ? '医師名' : '', x.addRep ? '前回の報告書（' + mdj(x.addRep.consentFor) + '付）' : ''].filter(Boolean).join('・');
+  const tr = (x, i) => '<tr><td><input type="checkbox" data-dri="' + i + '" checked></td><td><b>' + esc(x.p.name) + '</b><div class="hint">' + esc(x.p.facility || '') + '・' + esc(sp(x.p.therapist) || '') + '</div></td>'
+    + '<td>' + esc(what(x)) + (x.excelDone ? '<div><span class="tag warn">' + mdj(x.excelDone.consentFor) + '付の報告書は Excel でもう作ってあります</span></div>' : '') + '</td>'
+    + '<td class="hint">' + esc(x.top.path.split('/').slice(-1)[0]) + '<div>' + esc(x.top.name !== x.p.name ? 'Excelでは「' + x.top.name + '」' : '') + '</div></td></tr>';
+  const pastN = list.filter(x => x.addRep).length, doneN = list.filter(x => x.excelDone).length;
+  openDialog('医師向け報告書をExcelから入れる', '<div style="width:min(900px,94vw)">'
+    + '<div class="hint">読んだ Excel：' + files.length + 'ファイル（Excelは変更しません）。✓の付いた人の、<b>空いている項目だけ</b>入れます。すでに入っている項目・同意日・締切はそのままです。</div>'
+    + (list.length ? '<table class="list" style="margin-top:8px"><thead><tr><th></th><th>患者</th><th>入れるもの</th><th>読んだ Excel</th></tr></thead><tbody>' + list.map(tr).join('') + '</tbody></table>' : '<b style="display:block;margin-top:8px">入れるものはありません。</b>')
+    + '<div class="hint" style="margin-top:8px">「前回の報告書」は、次に報告書を作るときの「前回」の文になります（' + pastN + '名）。'
+    + (doneN ? '「Excel でもう作ってあります」の' + doneN + '名は、今回の分を施術者が Excel で作っています。アプリで作り直すか、報告書タブで確かめてください。' : '') + '</div>'
+    + (none.length ? '<div style="margin-top:8px">生年月日などがまだなく、Excel にも報告書がなかった人（' + none.length + '名）：' + none.map(p => esc(p.name)).join('、') + '<div class="hint">はじめて報告書を作るときに、生年月日などを入れてください。</div></div>' : '')
+    + (bad.length ? '<div class="hint" style="margin-top:6px">読めなかったファイル：' + bad.map(esc).join('、') + '</div>' : '')
+    + '</div>', '<span class="spacer"></span><button data-close>キャンセル</button>' + (list.length ? '<button class="primary" id="dri_ok">入れる</button>' : ''));
+  const ok = $('#dri_ok'); if (!ok) return;
+  ok.onclick = () => {
+    const pick = list.filter((x, i) => (dlg.querySelector('[data-dri="' + i + '"]') || {}).checked);
+    commit(() => {
+      for (const x of pick){
+        const q = S.patients.find(y => y.id === x.p.id); if (!q) continue;
+        q.doctor = q.doctor || { name:'', era:'昭和', birth:[], content:'', freq:null, office:'', practitioner:'', consentNext:'' };
+        Object.assign(q.doctor, x.fill);
+        const r = x.addRep; if (!r) continue;
+        S.doctor.push({ id:uid('d'), pid:q.id, date:r.date, consentFor:r.consentFor, prev:r.prev, cur:r.cur, special:r.special,
+          snap:{ doctorName:r.doctorName || q.doctor.name || '', patientName:q.name, era:r.era || q.doctor.era || '昭和', birth:r.birth.length ? r.birth : (q.doctor.birth || []),
+            content:r.content, freq:r.freq, office:q.doctor.office || '', practitioner:r.practitioner }, source:'Excel ' + r.path + ' / ' + r.sheet });
+      }
+    }, pick.length ? pick.length + '名に、医師向け報告書の Excel から入れました' : 'そのままです');
+    dlg.close();
+  };
 }
 async function mxImportFile(file){
   if (!file) return;
@@ -3733,7 +4089,7 @@ function mxXlsx(mk, who, list){
       const n = rn++, mx = p.mx || {}, d0 = recs.get(p.id) || {}, vd = new Set(p.visitDays), top = i === 0 || mxFac(g.ps[i - 1]) !== mxFac(p);
       if (top){ runStart = n; let k = i + 1; while (k < g.ps.length && mxFac(g.ps[k]) === mxFac(p)) k++; const no = mxFacNo(p); bMerge = no !== '-' && no !== '' && g.ps.slice(i, k).every(q => mxFacNo(q) === no); }
       const kb = mx.kubun || (p.henkei ? '変' + (p.henkeiParts || '') : ''), ks = /^般/.test(kb) ? 21 : /^変/.test(kb) ? 22 : /^生/.test(kb) ? 23 : 1;
-      const cells = [cs('A' + n, 2, top ? mxFac(p) : ''), cv('B' + n, 1, top || !bMerge ? mxFacNo(p) : ''), cv('C' + n, 1, mx.regNo), cs('D' + n, 2, mxName(p)), cs('E' + n, 12, '様' + (mx.note || '')),
+      const cells = [cs('A' + n, 2, top ? mxFac(p) : ''), cv('B' + n, 1, top || !bMerge ? mxFacNo(p) : ''), cv('C' + n, 1, mxReg(p)), cs('D' + n, 2, mxName(p)), cs('E' + n, 12, '様' + (mx.note || '')),
         cs('F' + n, ks, kb), cs('G' + n, /温/.test(mx.on || '') ? 24 : 1, mx.on || ''), cv('H' + n, 1, mx.parts || ''), cs('I' + n, 12, mxWeek(p))];
       for (let d = 1; d <= 31; d++){
         if (d > nd){ cells.push(cs(DC(d) + n, 1, '')); continue; }
@@ -3932,7 +4288,7 @@ const ACT = {
   pvDEdit: () => openDoctor(PV.pid, [], PV.did),
   pvDMake: () => openDoctor(PV.pid),
   cView: v => { ui.cview = v; render(); },
-  cPhoto: v => openPhoto(v),
+  cPhoto: v => openPhoto(v), cFix: v => openPhotoFix(v), cHospBulk: () => photoHospBulk(),
   cOk: v => { commit(() => { S.consentOk = { ...S.consentOk, [v]:todayStr() }; }, '確認済みにしました'); if (dlg.open) dlg.close(); },
   cRegPhoto: v => { const g = photoChecks().find(x => x.gk === v); if (!g || !g.p) return; const r = g.cur.read || {};
     renewConsent(g.p.id, g.cur.date, { hospital:r.医療機関 || undefined, doctor:r.医師 || undefined, note:`写真（${g.cur.file}）から入れています。違っていたら直してください。` }); },
@@ -3956,8 +4312,8 @@ const ACT = {
   pDel: v => commit(() => { const k = ui.pmonth + '|' + ui.pT; S.payAdj = { ...S.payAdj, [k]:(S.payAdj[k] || []).filter((_, i) => i !== +v) }; }),
   pPrint: () => doPrint(payPageHTML(ui.pT, ui.pmonth)),
   pPrintSum: () => doPrint(paySumHTML(ui.pmonth)),
-  xCell: v => mxToggle(v),
-  xAdd: v => { const ords = S.patients.filter(p => p.mx && p.mx.order != null).map(p => +p.mx.order); commit(() => { S.patients.find(p => p.id === v).mx = { group:MX_DEF_GROUP, order:(ords.length ? Math.max(...ords) : 0) + 1 }; }); openMaruInfo(v); }, xInfo: v => openMaruInfo(v), xImport: () => mxPickFile(), xFromDb: () => mxFromDropbox(), xSave: () => mxSave(),
+  xCell: v => mxToggle(v), xAllO: v => mxAllO(v), xAllOAll: () => mxAllOAll(),
+  xAdd: v => { const ords = S.patients.filter(p => p.mx && p.mx.order != null).map(p => +p.mx.order); commit(() => { S.patients.find(p => p.id === v).mx = { regNo:(S.patients.find(p => p.id === v) || {}).karte || '', group:MX_DEF_GROUP, order:(ords.length ? Math.max(...ords) : 0) + 1 }; }); openMaruInfo(v); }, xInfo: v => openMaruInfo(v), xImport: () => mxPickFile(), xFromDb: () => mxFromDropbox(), xSave: () => mxSave(),
   ...ROUTE_ACTS,
   sAddP: () => openSimpleAdd(),
   xEnd: v => { const p = P.get(v); if (!p || !confirm(`${p.name} さんは、施術が終了しましたか？\n（一覧に出なくなります。事務所にも伝わります）`)) return;
@@ -3970,6 +4326,7 @@ const ACT = {
   msgUndoEnd: v => commit(() => { const p = S.patients.find(x => x.id === v); p.active = true; delete p.endReport; }, '利用中に戻しました'),
   thUnify: v => thUnify(v), pRestore: () => openRestore(), pRestoreGo: v => restorePatient(v), pMerge: v => openMerge(v),
   xGo: v => { ui.xT = v; saveUi(); render(); window.scrollTo(0, 0); },
+  xKarte: () => karteImport(), xFacNo: () => facNoImport(), dImport: () => doctorImport(),
   xDbFile: async v => { const x = MXF[+v]; if (!x) return; try { const file = await x.h.getFile(); dlg.close(); mxImportFile(file); } catch(e){ alert('読めませんでした：' + e.message); } },
   pNew: () => openPatient(null),
   pEdit: v => openPatient(v),
