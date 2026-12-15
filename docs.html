@@ -314,6 +314,7 @@ table.mx td.x{color:var(--danger);font-weight:700}
 table.mx td.xr{position:relative}
 table.mx td.xr::after{content:'';position:absolute;right:1px;top:1px;border:4px solid transparent;border-top-color:var(--danger);border-right-color:var(--danger)}
 table.mx td.n{font-weight:700}
+table.mx td.dc.ended{background:repeating-linear-gradient(135deg,#f1f1f1 0 4px,#e2e2e2 4px 8px)}
 table.mx .allo{white-space:nowrap;padding:0 3px;background:#fff}table.mx .allo button{font-size:11px;padding:2px 6px}
 @media print{table.mx .allo{display:none}}
 table.mx tr.g td{background:#eaf5ee;font-weight:600;color:#2d5a3a}
@@ -1575,7 +1576,7 @@ function payAt(mk){   // その日・そのかたまり・その場所で何人�
   if (STAFF && S.payMine) for (const [k, n] of Object.entries((S.payMine.others || {})[mk] || {})) at[k] = (at[k] || 0) + n;   // 合算する施設の、ほかの施術者の人数
   return at;
 }
-const payPatients = (th, mk) => S.patients.filter(p => mxIsOf(p, th) && ((p.mx && p.active) || mxHas(p, mk)));
+const payPatients = (th, mk) => S.patients.filter(p => mxIsOf(p, th) && ((p.mx && p.active) || mxHas(p, mk) || mxEndIn(p, mk)));
 function payCalc(th, mk){
   const C = S.payConf, ps = payPatients(th, mk), nd = daysIn(mk);
   const at = payAt(mk);
@@ -2640,7 +2641,7 @@ function staffMsgCard(){
   return `<div class="card" style="margin-bottom:10px;border-color:var(--accent)"><b>📨 施術者からの連絡（${nm.length + en.length + ad.length}件）</b>
     <table class="list" style="margin-top:6px"><tbody>
     ${nm.map(p => row(p, `${esc(p.notMine.by)}さん：<b>「担当ではありません」</b>（${esc(p.notMine.at)}）`, `<button class="small primary" data-act="msgEdit" data-v="${p.id}|nm">担当を直す</button> <button class="small" data-act="msgAck" data-v="${p.id}|nm">確認した</button>`)).join('')}
-    ${en.map(p => row(p, `${esc(p.endReport.by)}さん：<b>「終了しました」</b>（${esc(p.endReport.at)}）→ 利用中を外しました`, `<button class="small" data-act="msgAck" data-v="${p.id}|en">確認した</button> <button class="small" data-act="msgUndoEnd" data-v="${p.id}">利用中に戻す</button>`)).join('')}
+    ${en.map(p => row(p, `${esc(p.endReport.by)}さん：<b>「終了しました」</b>${p.endReport.why ? '　' + esc(p.endReport.why) + '・' + esc(mdj(p.endReport.date)) : ''}（${esc(p.endReport.at)}）${p.end && p.end.fromStaff ? '<div class="hint">「終了の手続き」を押すと、終了日より後の〇×とルート表の予定がなくなります</div>' : ''}`, `${p.end && p.end.fromStaff ? `<button class="small primary" data-act="pEnd" data-v="${p.id}">終了の手続き</button> ` : ''}<button class="small" data-act="msgAck" data-v="${p.id}|en">確認した</button> <button class="small" data-act="msgUndoEnd" data-v="${p.id}">利用中に戻す</button>`)).join('')}
     ${ad.map(p => row(p, p.addedBy === 'ルート表' ? `<b>ルート表に新しく入ったので、自動で追加しました</b>（${esc(p.addedAt || '')}）。病院・医師・同意書などを入れてください` : `${esc(p.addedBy)}さんが<b>新しく追加しました</b>（${esc(p.addedAt || '')}）。病院・医師・同意書などを入れてください${routeApi() && !routeLinked(p) ? ` <button class="small" data-act="msgRoute" data-v="${p.id}">ルート表にも入れる</button>` : ''}`, `<button class="small primary" data-act="msgEdit" data-v="${p.id}|ad">開いて入れる</button> <button class="small" data-act="msgAck" data-v="${p.id}|ad">確認した</button>`)).join('')}
     </tbody></table></div>`;
 }
@@ -2764,6 +2765,7 @@ const Route = {
     if (sig === this.sig) return;
     this.data = d; this.sig = sig; RD = null;
     try { autoRoute(); } catch(e){ console.error(e); }
+    try { applyEnds(); } catch(e){ console.error(e); }
     if (!dlg.open) render();
   },
 };
@@ -2940,6 +2942,107 @@ function routeAdd(rid){
   commit(() => { S.patients.push(normalize({ patients:[{ id:uid('p'), name:r.name, facility:r.facility, therapist:r.ths[0] || '', routeId:r.id, findings:{}, sites:SITES.slice(), visitDays:r.days.slice(),
     caremane:false, henkei:r.henkei, active:true, nippoOn:false, goal:'', policy:'', disease:'' }] }).patients[0]); }, r.name + ' さんを追加しました');
 }
+/* ===== 終了の手続き（本人 2026-12-15「逝去や退所や本人都合、事務所都合などで終了になる。その処理ができるように」） =====
+   p.end = { date:終了日（この日まで施術あり）, why:理由, note, by, at, done:書類の処理をした日, routeDone, routeIds, routeN, fromStaff }
+   終了日が来たら（事務所のアプリで）：利用中を外す・終了日より後の〇×を消す・ルート表の状態を「終了」にして訪問予定を外す。
+   〇×表と委託費は、終了した月まで残る。施術者の「終了しました」は事務所が手続きを押すまで、ルート表は変えない */
+const END_WHY = ['逝去', '退所', '本人都合', '事務所都合', 'その他'];
+const endTag = p => p.end && p.end.date ? (p.end.why || '終了') + ' ' + mdj(p.end.date) : '';
+const mxEndIn = (p, mk) => !!(p.mx && p.end && p.end.date && p.end.date.slice(0, 7) >= mk);     // 終了した月までは〇×表に残す
+const mxAfterEnd = (p, mk, d) => !!(p.end && p.end.date) && (mk > p.end.date.slice(0, 7) || (mk === p.end.date.slice(0, 7) && d > +p.end.date.slice(8)));
+function endMarks(pid, date){   // 終了日より後の〇×
+  const dm = date.slice(0, 7), dd = +date.slice(8), out = [];
+  for (const r of S.maru.filter(r => r.pid === pid && r.month >= dm)){
+    const ds = Object.keys(r.d || {}).map(Number).filter(d => r.month > dm || d > dd).sort((a, b) => a - b);
+    if (ds.length) out.push({ month:r.month, days:ds });
+  }
+  return out.sort((a, b) => a.month.localeCompare(b.month));
+}
+function endRouteIds(p){
+  if (!routeApi() || !Route.data) return p.routeId ? [p.routeId] : [];
+  try { const link = routeDiffs().link; const ids = [...link].filter(([, q]) => q.id === p.id).map(([rid]) => rid); return ids.length ? ids : (p.routeId ? [p.routeId] : []); } catch(e){ return p.routeId ? [p.routeId] : []; }
+}
+// 終了日が来た人を処理する（事務所のアプリだけ。ルート表は、まとめた画面のときだけ）
+function applyEnds(){
+  if (STAFF) return 0;
+  const t = todayStr(), ra = routeApi();
+  const due = S.patients.filter(p => p.end && p.end.date && !p.end.fromStaff && p.end.date <= t && (!p.end.done || (!p.end.routeDone && ra && ra.endPatient)));
+  if (!due.length) return 0;
+  const rres = new Map();
+  if (ra && ra.endPatient) for (const p of due) if (!p.end.routeDone){
+    const ids = endRouteIds(p); let n = 0;
+    for (const rid of ids) n += ra.endPatient(rid, { date:p.end.date, why:p.end.why, note:p.end.note, msg:p.name + ' さんの訪問予定を外しました（' + (p.end.why || '終了') + '）' }) || 0;
+    rres.set(p.id, { ids, n });
+  }
+  commit(() => {
+    for (const p0 of due){
+      const p = S.patients.find(x => x.id === p0.id); if (!p) continue;
+      p.active = false;
+      if (!p.end.done){
+        const dm = p.end.date.slice(0, 7), dd = +p.end.date.slice(8);
+        for (const r of S.maru.filter(r => r.pid === p.id && r.month >= dm)){
+          for (const k of Object.keys(r.d || {})) if (r.month > dm || +k > dd) delete r.d[k];
+          if (r.why){ for (const k of Object.keys(r.why)) if (r.month > dm || +k > dd) delete r.why[k]; if (!Object.keys(r.why).length) delete r.why; }
+        }
+        p.end = { ...p.end, done:t };
+      }
+      const x = rres.get(p.id); if (x) p.end = { ...p.end, routeDone:t, routeIds:x.ids, routeN:x.n };
+      if (p.endReport) p.endReport = { ...p.endReport, ok:1 };
+    }
+  }, due.length + '名を終了にしました');
+  return due.length;
+}
+function openEnd(pid){
+  const p = P.get(pid); if (!p) return;
+  const e = p.end || {}, pre = e.date ? e : (p.endReport && p.endReport.date ? p.endReport : {});
+  const ra = routeApi();
+  openDialog(esc(p.name) + ' さんの終了の手続き', '<div class="form" style="width:min(620px,92vw)">'
+    + (e.fromStaff || (p.endReport && !p.endReport.ok) ? '<label></label><div class="hint" style="color:var(--accent)">' + esc((p.endReport && p.endReport.by) || '') + 'さんから「終了しました」の連絡がありました。内容を確かめて「終了にする」を押してください。</div>' : '')
+    + '<label>終了日</label><div><input type="date" id="en_d" value="' + esc(pre.date || todayStr()) + '"><div class="hint">この日まで施術があった日（逝去の日・退所の日・最後の施術日など）。先の日にすると、その日が来たら自動で終了になります。</div></div>'
+    + '<label>理由</label><select id="en_w">' + END_WHY.map(w => '<option ' + (pre.why === w ? 'selected' : '') + '>' + w + '</option>').join('') + '</select>'
+    + '<label>メモ</label><input type="text" id="en_n" value="' + esc(pre.note || '') + '" placeholder="（あれば）退所先・連絡を受けた人など">'
+    + '<label></label><div id="en_fx" class="card" style="margin:0;padding:8px 12px"></div></div>',
+    '<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="en_ok">終了にする</button>');
+  const fx = () => {
+    const d = $('#en_d').value, t = todayStr(); if (!d) return $('#en_fx').innerHTML = '終了日を入れてください';
+    const ms = endMarks(p.id, d), mn = ms.reduce((a, x) => a + x.days.length, 0);
+    const ids = endRouteIds(p), vn = ra && ra.visitCount ? ids.reduce((a, rid) => a + ra.visitCount(rid), 0) : null;
+    $('#en_fx').innerHTML = '<b>' + (d > t ? jdate(d) + ' になったら、自動で次のことをします（それまでは今までどおり）' : '次のことをします') + '</b><ul style="margin:6px 0 0 18px;padding:0">'
+      + '<li>書類：「利用中」を外します（日報・医師向け報告書・同意書の対象から外れます）。〇×表と委託費は ' + monthLabel(d.slice(0, 7)) + ' 分まで残ります。</li>'
+      + '<li>〇×表：' + (mn ? '終了日より後の 〇× ' + mn + 'マスを消します（' + ms.map(x => monthLabel(x.month) + '：' + x.days.join('・') + '日').join('　') + '）' : '終了日より後の 〇× はありません') + '</li>'
+      + '<li>ルート表：' + (ra ? (ids.length ? '状態を「終了」にして、訪問予定' + (vn != null ? '（' + vn + '件）' : '') + 'を外します。戻すときは予定も戻ります' : 'ルート表にこの人が見つかりません（そのままです）') : '事務所のアプリ（セリオ事務所）で開いたときに外します') + '</li></ul>';
+  };
+  $('#en_d').oninput = fx; fx();
+  $('#en_ok').onclick = () => {
+    const d = $('#en_d').value; if (!d) return alert('終了日を入れてください');
+    const why = $('#en_w').value, note = $('#en_n').value.trim();
+    commit(() => { const q = S.patients.find(x => x.id === p.id); q.end = { date:d, why, note, by:'事務所', at:todayStr() }; if (q.endReport) q.endReport = { ...q.endReport, ok:1 }; if (d > todayStr()) q.active = true; },
+      p.name + ' さん：' + why + '・' + jdate(d) + (d > todayStr() ? ' に終了します' : ' で終了にしました'));
+    dlg.close(); applyEnds();
+  };
+}
+function unEnd(pid){
+  const p = P.get(pid); if (!p) return;
+  const ra = routeApi(), ids = (p.end && p.end.routeIds) || [];
+  if (!confirm(p.name + ' さんを「利用中」に戻しますか？' + (ids.length ? '\nルート表の訪問予定も戻します。' : '') + '\n（消した〇×は戻りません）')) return;
+  if (ra && ra.unendPatient) for (const rid of ids) ra.unendPatient(rid);
+  commit(() => { const q = S.patients.find(x => x.id === pid); q.active = true; delete q.end; delete q.endReport; }, p.name + ' さんを利用中に戻しました');
+}
+// 施術者：「終了しました」（日と理由も聞く。ルート表は事務所が手続きしたときに変わる）
+function openStaffEnd(pid){
+  const p = P.get(pid); if (!p) return;
+  openDialog(esc(p.name) + ' さんの施術が終了しました', '<div class="form" style="width:min(460px,92vw)">'
+    + '<label>終了日</label><div><input type="date" id="se_d" value="' + todayStr() + '"><div class="hint">最後に施術した日・逝去や退所の日</div></div>'
+    + '<label>理由</label><select id="se_w">' + END_WHY.filter(w => w !== '事務所都合').map(w => '<option>' + w + '</option>').join('') + '</select>'
+    + '<label>メモ</label><input type="text" id="se_n" placeholder="（あれば）"></div><div class="hint" style="margin-top:6px">事務所に伝わります。終了日より後の予定は、事務所が手続きをするとなくなります。</div>',
+    '<span class="spacer"></span><button data-close>やめる</button><button class="primary" id="se_ok">事務所に伝える</button>');
+  $('#se_ok').onclick = () => {
+    const d = $('#se_d').value || todayStr(), why = $('#se_w').value, note = $('#se_n').value.trim(), by = STAFF || mxTherapist() || '事務所';
+    commit(() => { const x = S.patients.find(q => q.id === pid); x.end = { date:d, why, note, by, at:todayStr(), fromStaff:1 }; x.endReport = { by, at:todayStr(), date:d, why }; if (d <= todayStr()) x.active = false; },
+      p.name + ' さんの終了を事務所に伝えます');
+    dlg.close();
+  };
+}
 function routeSet(pid, fn, msg){ commit(() => { const p = S.patients.find(x => x.id === pid); if (p) fn(p); }, msg); }
 const ROUTE_ACTS = {
   rSkip: v => { const i = v.indexOf('|'); commit(() => { S.routeSkip = { ...S.routeSkip, [v.slice(0, i)]:v.slice(i + 1) }; }); },
@@ -2961,11 +3064,11 @@ function viewPatients(){
   return (STAFF ? '' : staffMsgCard() + mismatchBanner(true) + routeCard() + patientFixCards()) + `<div class="toolbar"><input type="search" id="pq" placeholder="名前・施設で検索" value="${esc(q)}" style="width:240px"><span class="spacer"></span>
     <button data-act="pRestore">消した患者を戻す</button><button class="primary" data-act="pNew">＋ 患者を追加</button></div>
   <table class="list"><thead><tr><th>氏名</th><th>施設名等</th><th>担当</th><th>訪問曜日</th><th>ケアマネ</th><th>医師向け</th><th>次の同意日</th><th></th></tr></thead><tbody>
-  ${list.map(p => `<tr style="${p.active ? '' : 'opacity:.5'}"><td><b class="pname" data-act="pView" data-v="${p.id}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">終了</span>'}</td><td>${esc(p.facility)}</td><td>${esc(sp(p.therapist))}${doerDiff(p) ? `<div class="hint">施術 ${esc(sp(p.doer))}</div>` : ''}</td>
+  ${list.map(p => `<tr style="${p.active ? '' : 'opacity:.5'}"><td><b class="pname" data-act="pView" data-v="${p.id}">${esc(p.name)}</b>${p.end && p.end.date ? ` <span class="tag ${p.active ? 'warn' : ''}" title="${esc(p.end.note || '')}">${p.active ? esc(mdj(p.end.date)) + ' 終了予定（' + esc(p.end.why || '') + '）' : '終了（' + esc(endTag(p)) + '）'}</span>` : p.active ? '' : ' <span class="tag">終了</span>'}</td><td>${esc(p.facility)}</td><td>${esc(sp(p.therapist))}${doerDiff(p) ? `<div class="hint">施術 ${esc(sp(p.doer))}</div>` : ''}</td>
     <td>${p.visitDays.map(d => WEEK[d]).join('') || '<span class="hint">未設定</span>'}</td><td>${p.caremane ? '<span class="tag cm">提出</span>' : ''}</td>
     <td>${p.henkei ? '<span class="tag hk">毎月</span>' : p.doctor ? '<span class="hint">6か月ごと</span>' : '<span class="hint">情報なし</span>'}</td>
     <td>${p.doctor && p.doctor.consentNext ? jdate(p.doctor.consentNext) : ''}</td>
-    <td class="act"><button class="small" data-act="pEdit" data-v="${p.id}">編集</button></td></tr>`).join('')}</tbody></table>`;
+    <td class="act" style="white-space:nowrap">${STAFF ? '' : p.active && !(p.end && p.end.date && !p.end.fromStaff) ? `<button class="small" data-act="pEnd" data-v="${p.id}">終了の手続き</button> ` : !p.active || p.end ? `<button class="small" data-act="pUnEnd" data-v="${p.id}">利用中に戻す</button> ` : ''}<button class="small" data-act="pEdit" data-v="${p.id}">編集</button></td></tr>`).join('')}</tbody></table>`;
 }
 const OFFICE_ONLY_STAFF = ['逸見'];   // 事務所だけで作業する施術者（本人のPCとはつながない）
 function staffCard(){
@@ -3056,7 +3159,7 @@ function drawPV(){
       <div class="pv-box" id="pvN">${n ? '<div class="prev-scale"></div>' : `<div class="pv-empty">${p.nippoOn ? '個人日報はまだありません' : '個人日報を作らない人です<br><span class="hint">「患者」で「個人日報を作る」にチェックすると作れます</span>'}</div>`}</div></div>
     <div class="pv-col"><div class="pv-h"><h3>医師向け施術報告書</h3>${dSel}<span class="spacer" style="flex:1"></span>${dBtns}</div>
       <div class="pv-box" id="pvD">${d ? '<div class="prev-scale"></div>' : '<div class="pv-empty">医師向け報告書はまだありません</div>'}</div></div></div>`,
-    `<button data-act="pEdit" data-v="${p.id}">患者の情報を開く</button><span class="spacer" style="flex:1"></span><button data-close>閉じる</button>`);
+    `<button data-act="pEdit" data-v="${p.id}">患者の情報を開く</button>${STAFF ? '' : p.active && !(p.end && p.end.date && !p.end.fromStaff) ? `<button data-act="pEnd" data-v="${p.id}">終了の手続き</button>` : `<button data-act="pUnEnd" data-v="${p.id}">利用中に戻す</button>`}<span class="spacer" style="flex:1"></span><button data-close>閉じる</button>`);
   if ($('#pv_n')) $('#pv_n').onchange = e => { PV.nid = e.target.value; drawPV(); };
   if ($('#pv_d')) $('#pv_d').onchange = e => { PV.did = e.target.value; drawPV(); };
   const put = (id, html) => { const box = $('#' + id + ' .prev-scale'); if (!box) return; box.innerHTML = html;
@@ -3453,7 +3556,7 @@ const mxMonthFrom = s => { const m = z2h(s).match(/R\s*(\d{1,2})\s*[.．]\s*(\d{
 const mxHas = (p, mk) => Object.keys((maruOf(p.id, mk) || {}).d || {}).length > 0;
 function mxPatients(mk){
   const th = mxTherapist(); if (!th) return [];
-  return S.patients.filter(p => (STAFF || mxIsOf(p, th)) && ((p.mx && p.active) || mxHas(p, mk)));
+  return S.patients.filter(p => (STAFF || mxIsOf(p, th)) && ((p.mx && p.active) || mxHas(p, mk) || mxEndIn(p, mk)));
 }
 function mxOutside(mk){
   const th = mxTherapist(); if (!th) return [];
@@ -3509,10 +3612,10 @@ function viewMaru(){
       const kbc = /^般/.test(kb) ? 'kb-han' : /^変/.test(kb) ? 'kb-hen' : /^生/.test(kb) ? 'kb-sei' : '';
       body += `<tr>${top ? `<td class="l s1 fac" rowspan="${span}" title="${esc(fac)}">${esc(fac)}</td>` : ''}${!bMerge ? `<td class="s2">${esc(no)}</td>` : top ? `<td class="s2" rowspan="${span}">${esc(no)}</td>` : ''}
         <td class="s3">${esc(mxReg(p))}</td>
-        <td class="l s4"><b class="pname" data-act="xInfo" data-v="${p.id}" title="〇×表の情報（番号・区分など）を直す">${esc(mxName(p))}</b>${p.active ? '' : ' <span class="tag">終了</span>'}${!STAFF && doerDiff(p) ? ` <span class="tag" title="〇×は ${esc(sp(p.doer))} さんが入力します">施術 ${esc(sp(p.doer))}</span>` : ''}</td>
+        <td class="l s4"><b class="pname" data-act="xInfo" data-v="${p.id}" title="〇×表の情報（番号・区分など）を直す">${esc(mxName(p))}</b>${p.end && p.end.date && (p.end.date <= todayStr() || !p.active) ? ` <span class="tag" title="${esc(p.end.note || '')}">${esc(endTag(p))}</span>` : p.active ? '' : ' <span class="tag">終了</span>'}${!STAFF && doerDiff(p) ? ` <span class="tag" title="〇×は ${esc(sp(p.doer))} さんが入力します">施術 ${esc(sp(p.doer))}</span>` : ''}</td>
         <td class="l sama">様${esc(mx.note || '')}</td><td class="${kbc}">${esc(kb)}</td><td class="${/温/.test(mx.on || '') ? 'onp' : ''}">${esc(mx.on || '')}</td><td>${esc(mx.parts || '')}</td><td class="wk">${esc(mxWeek(p))}</td>
-        ${days.map(d => { const m = d0[d] || '', w = m === '×' ? ((whys.get(p.id) || {})[d] || '') : ''; return `<td class="dc ${vd.has(wdOf(mk, d)) ? 'v' : ''} ${m === '〇' ? 'o' : m === '×' ? 'x' : ''} ${w ? 'xr' : ''} ${d === tday ? 't' : ''}" data-act="xCell" data-v="${p.id}|${d}"${w ? ` title="${esc(w)}"` : ''}>${m}</td>`; }).join('')}
-        <td class="n">${n}</td><td class="allo">${(() => { const e = mxPlanDays(p, mk).filter(d => !d0[d]).length; return p.visitDays.length ? `<button class="small" data-act="xAllO" data-v="${p.id}" ${e ? '' : 'disabled'} title="${e ? '今日までの訪問曜日で空いている日（' + e + '日）に〇を付けます。×の日はそのままです' : mxUpTo(mk) ? '今日までの予定日は、みんな〇か×が入っています' : 'まだ先の月です'}">予定日に〇</button>` : '<span class="hint" title="訪問曜日が入っていません">—</span>'; })()}</td></tr>`;
+        ${days.map(d => { const m = d0[d] || '', w = m === '×' ? ((whys.get(p.id) || {})[d] || '') : ''; return `<td class="dc ${mxAfterEnd(p, mk, d) ? 'ended' : vd.has(wdOf(mk, d)) ? 'v' : ''} ${m === '〇' ? 'o' : m === '×' ? 'x' : ''} ${w ? 'xr' : ''} ${d === tday ? 't' : ''}" data-act="xCell" data-v="${p.id}|${d}"${w ? ` title="${esc(w)}"` : ''}>${m}</td>`; }).join('')}
+        <td class="n">${n}</td><td class="allo">${(() => { const e = mxPlanDays(p, mk).filter(d => !d0[d]).length; return p.visitDays.length ? `<button class="small" data-act="xAllO" data-v="${p.id}" ${e ? '' : 'disabled'} title="${e ? '訪問曜日で空いている日（' + e + '日）に〇を付けます。×の日はそのままです' : '予定日は、みんな〇か×が入っています'}">予定日に〇</button>` : '<span class="hint" title="訪問曜日が入っていません">—</span>'; })()}</td></tr>`;
     });
   }
   const who = mxWho(th), canDb = !STAFF && Staff.state === 'on' && who.f;
@@ -3524,10 +3627,10 @@ function viewMaru(){
       <span class="stat"><b>${esc(STAFF || th)}</b> さん</span><span class="stat">患者 <b>${list.length}</b> 名</span><span class="stat">〇 合計 <b>${total}</b> 回</span>
       <span class="spacer"></span>
       ${canDb ? '<button data-act="xFromDb">Dropboxの〇×表から取り込む</button>' : ''}
-      ${(() => { const e = mxAllPlan(list, mk); return `<button data-act="xAllOAll" ${e.days ? '' : 'disabled'} title="${e.days ? '表の全員（' + e.people + '名）の、今日までの訪問曜日で空いている日（合わせて' + e.days + 'マス）に〇を付けます。×の日はそのままです' : mxUpTo(mk) ? '今日までの予定日は、みんな〇か×が入っています' : 'まだ先の月です'}">全員の予定日に〇</button>`; })()}
+      ${(() => { const e = mxAllPlan(list, mk); return `<button data-act="xAllOAll" ${e.days ? '' : 'disabled'} title="${e.days ? '表の全員（' + e.people + '名）の、訪問曜日で空いている日（合わせて' + e.days + 'マス）に〇を付けます。×の日はそのままです' : '予定日は、みんな〇か×が入っています'}">全員の予定日に〇</button>`; })()}
       <button data-act="xImport">Excelの〇×表を取り込む</button>
       <button class="primary" data-act="xSave" ${list.length ? '' : 'disabled'}>📄 Excelを作る（${monthLabel(mk)}）</button></div>
-    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。薄い青のマス＝訪問曜日。ふだんはその日に〇を付けてください。まとめて付けたいときは、右はしの「予定日に〇」（その人だけ）か、上の「全員の予定日に〇」で、<b>今日まで</b>の訪問曜日の空いている日に〇が付きます（×の日はそのまま）。名前を押すと、番号・区分・並び順などを直せます。<br>
+    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。薄い青のマス＝訪問曜日。ふだんはその日に〇を付けてください。まとめて付けたいときは、右はしの「予定日に〇」（その人だけ）か、上の「全員の予定日に〇」で、訪問曜日の空いている日に〇が付きます（×の日はそのまま。先の日が入るときは確かめてから付けます）。名前を押すと、番号・区分・並び順などを直せます。<br>
       並び・施設名・番号・氏名の書き方は、取り込んだ〇×表のとおりです。Excelは「${MX_SUFFIX}」を付けた新しいファイルとして保存し、今までの〇×表のExcelは変更しません。</div></div>
   ${list.length ? `<div class="mxwrap"><table class="mx"><thead>
     <tr><th class="s1" colspan="2" rowspan="2">施設名</th><th class="s3" rowspan="2">登録番号</th><th class="s4" rowspan="2">氏名</th><th colspan="3" rowspan="2"></th><th rowspan="2">部位数</th><th>日</th>${days.map(d => `<th class="${wc(d)}">${d}</th>`).join('')}<th rowspan="2">回数</th><th rowspan="2" class="allo">まとめて</th></tr>
@@ -3535,8 +3638,8 @@ function viewMaru(){
     <tbody>${body}<tr class="tot"><td class="l s1" colspan="4">合計</td><td colspan="5"></td>${days.map(d => `<td class="${wc(d)}"></td>`).join('')}<td>${total}</td><td class="allo"></td></tr></tbody></table></div>${mxWhyList(list, whys, mk)}`
     : `<div class="empty">この月の〇×表にはまだ誰もいません。「Excelの〇×表を取り込む」で今までの表を読み込むと、並び・施設名・番号がそのまま入ります。</div>`}
   ${outside.length ? `<div class="card" style="margin-top:12px"><b>〇×表に入っていない、${esc(STAFF || th)}さん担当の患者（${outside.length}名）</b>
-    <div class="hint">表に入れる人は「表に入れる」、施術が終わった人は「終了しました」、自分の担当でない人は「担当ではありません」を押してください（事務所に伝わります）。</div>
-    <table class="list" style="margin-top:6px"><tbody>${outside.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.facility)}</td><td class="hint">${esc(mxWeekText(p))}</td><td class="act" style="white-space:nowrap"><button class="small primary" data-act="xAdd" data-v="${p.id}">表に入れる</button> <button class="small" data-act="xEnd" data-v="${p.id}">終了しました</button> <button class="small" data-act="xNotMine" data-v="${p.id}">担当ではありません</button></td></tr>`).join('')}</tbody></table></div>` : ''}${awayCard}`;
+    <div class="hint">表に入れる人は「表に入れる」、自分の担当でない人は「担当ではありません」を押してください（事務所に伝わります）。${STAFF ? '施術が終わった人（逝去・退所など）は、事務所に伝えてください。終了の手続きは事務所がします。' : '終了した人は「終了の手続き」から。'}</div>
+    <table class="list" style="margin-top:6px"><tbody>${outside.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.facility)}</td><td class="hint">${esc(mxWeekText(p))}</td><td class="act" style="white-space:nowrap"><button class="small primary" data-act="xAdd" data-v="${p.id}">表に入れる</button>${STAFF ? '' : ' <button class="small" data-act="xEnd" data-v="' + p.id + '">終了の手続き</button>'} <button class="small" data-act="xNotMine" data-v="${p.id}">担当ではありません</button></td></tr>`).join('')}</tbody></table></div>` : ''}${awayCard}`;
 }
 function openMaruInfo(pid){
   const p = P.get(pid); if (!p) return;
@@ -3594,9 +3697,9 @@ function mxWhyList(list, whys, mk){
     <table class="list" style="margin-top:6px"><tbody>${[...g.values()].map(x => `<tr><td><b>${esc(mxName(x.p))}</b></td><td>${x.ds.map(d => +mk.slice(5) + '/' + d).join('・')}</td><td style="color:var(--danger)">${esc(x.w)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 // 予定日＝その月の、訪問曜日の日
-// 予定日＝その月の、訪問曜日の日のうち今日まで（先の日には付けない）
-const mxUpTo = mk => { const t = new Date(), m = monthKey(t); return mk < m ? daysIn(mk) : mk === m ? t.getDate() : 0; };
-const mxPlanDays = (p, mk) => Array.from({ length:mxUpTo(mk) }, (_, i) => i + 1).filter(d => p.visitDays.includes(wdOf(mk, d)));
+// 予定日＝その月の、訪問曜日の日（先の日も。先の日が入るときは押したときに確かめる。本人 2026-12-15）
+const mxIsFuture = (mk, d) => { const t = new Date(), m = monthKey(t); return mk > m || (mk === m && d > t.getDate()); };
+const mxPlanDays = (p, mk) => Array.from({ length:daysIn(mk) }, (_, i) => i + 1).filter(d => p.visitDays.includes(wdOf(mk, d)) && !mxAfterEnd(p, mk, d));
 // 表の全員：まだ空いている予定日
 function mxAllPlan(list, mk){
   const out = []; let days = 0;
@@ -3605,8 +3708,9 @@ function mxAllPlan(list, mk){
 }
 function mxAllOAll(){
   const mk = ui.xmonth, e = mxAllPlan(mxPatients(mk), mk);
-  if (!e.days) return toast('今日までの予定日は、みんな〇か×が入っています');
-  if (!confirm('表の全員の、今日までの予定日に〇を付けます。\n' + e.people + '名・合わせて ' + e.days + 'マス\n\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
+  if (!e.days) return toast('予定日は、みんな〇か×が入っています');
+  const fut = e.out.reduce((a, x) => a + x.add.filter(d => mxIsFuture(mk, d)).length, 0);
+  if (!confirm('表の全員の予定日に〇を付けます。\n' + e.people + '名・合わせて ' + e.days + 'マス' + (fut ? '\n\n（未来の日付も含まれますがいいですか？　先の日：' + fut + 'マス）' : '') + '\n\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
   commit(() => {
     for (const { p, add } of e.out){
       let r = maruOf(p.id, mk);
@@ -3618,8 +3722,9 @@ function mxAllOAll(){
 function mxAllO(pid){
   const p = P.get(pid), mk = ui.xmonth; if (!p) return;
   const r0 = maruOf(pid, mk), cur = (r0 && r0.d) || {}, add = mxPlanDays(p, mk).filter(d => !cur[d]);
-  if (!add.length) return toast('今日までの予定日は、みんな〇か×が入っています');
-  if (!confirm(p.name + ' さんの、今日までの予定日 ' + add.length + '日（' + add.join('・') + '日）に〇を付けます。\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
+  if (!add.length) return toast('予定日は、みんな〇か×が入っています');
+  const fut = add.filter(d => mxIsFuture(mk, d));
+  if (!confirm(p.name + ' さんの予定日 ' + add.length + '日（' + add.join('・') + '日）に〇を付けます。' + (fut.length ? '\n\n（未来の日付も含まれますがいいですか？　先の日：' + fut.join('・') + '日）' : '') + '\n\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
   commit(() => {
     let r = maruOf(pid, mk);
     if (!r){ r = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(r); }
@@ -4316,14 +4421,14 @@ const ACT = {
   xAdd: v => { const ords = S.patients.filter(p => p.mx && p.mx.order != null).map(p => +p.mx.order); commit(() => { S.patients.find(p => p.id === v).mx = { regNo:(S.patients.find(p => p.id === v) || {}).karte || '', group:MX_DEF_GROUP, order:(ords.length ? Math.max(...ords) : 0) + 1 }; }); openMaruInfo(v); }, xInfo: v => openMaruInfo(v), xImport: () => mxPickFile(), xFromDb: () => mxFromDropbox(), xSave: () => mxSave(),
   ...ROUTE_ACTS,
   sAddP: () => openSimpleAdd(),
-  xEnd: v => { const p = P.get(v); if (!p || !confirm(`${p.name} さんは、施術が終了しましたか？\n（一覧に出なくなります。事務所にも伝わります）`)) return;
-    commit(() => { const x = S.patients.find(q => q.id === v); x.active = false; x.endReport = { by:STAFF || mxTherapist() || '事務所', at:todayStr() }; }, `${p.name} さんを終了にしました`); },
+  xEnd: v => { if (!STAFF) openEnd(v); },   // 終了の手続きは事務所だけ（本人 2026-12-15）
+  pEnd: v => { if (dlg.open) dlg.close(); openEnd(v); }, pUnEnd: v => { if (dlg.open) dlg.close(); unEnd(v); },
   xNotMine: v => { const p = P.get(v); if (!p || !confirm(`${p.name} さんは、担当ではありませんか？\n（この一覧から外し、事務所に伝えます）`)) return;
     commit(() => { S.patients.find(q => q.id === v).notMine = { by:STAFF || mxTherapist() || '事務所', at:todayStr() }; }, '事務所に伝えます'); },
   msgRoute: v => routeNew(v),
   msgAck: v => { const [id, k] = v.split('|'); commit(() => { const p = S.patients.find(x => x.id === id); if (!p) return; if (k === 'nm') delete p.notMine; else if (k === 'en') p.endReport = { ...p.endReport, ok:1 }; else p.addedOk = 1; }); },
   msgEdit: v => { const [id, k] = v.split('|'); if (k === 'nm') commit(() => { delete S.patients.find(x => x.id === id).notMine; }); openPatient(id); },
-  msgUndoEnd: v => commit(() => { const p = S.patients.find(x => x.id === v); p.active = true; delete p.endReport; }, '利用中に戻しました'),
+  msgUndoEnd: v => unEnd(v),
   thUnify: v => thUnify(v), pRestore: () => openRestore(), pRestoreGo: v => restorePatient(v), pMerge: v => openMerge(v),
   xGo: v => { ui.xT = v; saveUi(); render(); window.scrollTo(0, 0); },
   xKarte: () => karteImport(), xFacNo: () => facNoImport(), dImport: () => doctorImport(),
