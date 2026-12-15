@@ -76,6 +76,12 @@ nav.tabs button.on{ color:var(--accent); font-weight:bold; }
 .v .mk b{display:block;font-size:28px;line-height:1}
 .v .mk.o b{color:#1d6b3a} .v .mk.x b{color:#c0392b}
 .v .mk small{display:block;font-size:12px;color:#9b1c1c;margin-top:2px;white-space:nowrap}
+.v .qk{margin-left:auto;align-self:center;flex:none;display:flex;gap:6px}
+.v .qk button{width:50px;min-height:50px;border-radius:12px;border:2px solid #d6dedb;background:#fff;color:#b3bfbb;font-size:26px;font-weight:bold;line-height:1;padding:4px 0;font-family:inherit}
+.v .qk button small{display:block;font-size:11px;font-weight:normal;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v .qk .qo.on{color:#fff;background:#1d6b3a;border-color:#1d6b3a}
+.v .qk .qx.on{color:#fff;background:#c0392b;border-color:#c0392b}
+.v .qk .qx.on small{color:#fff}
 .v .mk.none{color:#b3bfbb;font-size:14px;border:1px dashed #c9d3cf;border-radius:8px;padding:8px 4px}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:30}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;background:#fff;border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto;box-shadow:0 -6px 24px rgba(0,0,0,.15);max-width:640px;margin:0 auto}
@@ -356,15 +362,17 @@ function viewPlan(){
     ${banners}${list || `<div class="empty">この日の予定はありません</div>`}
     ${up.length ? `<h3 style="font-size:16px;margin:18px 0 6px">これからのお休み</h3><div class="card">${up.map(o => `<div style="padding:4px 0">${o.therapist ? '' : '🚫 '}${mdw(o.from)}${o.to && o.to !== o.from ? '〜' + mdw(o.to) : ''}${o.part ? ' ' + o.part : ''}
       <span class="hint">${o.therapist ? (o.pids && o.pids.length ? '一部の方だけ' : 'お休み') : esc(o.note || '医院の休み')}${o.sub ? `・振替 → ${mdw(o.sub)}` : ''}</span></div>`).join('')}</div>` : ''}
-    <div class="hint" style="margin-top:12px">予定を押すと、〇×表に 〇（施術した）・×（お休み）をつけられます。<br>予定を変えたいときは、事務所に連絡してください。事務所で変えると、ここにも出ます（↻ で最新にします）。</div>`;
+    <div class="hint" style="margin-top:12px">右の 〇 を押すと、その場で〇（施術した）がつきます。× は理由を選ぶとつきます（もう一度押すと直せます）。<br>予定を変えたいときは、事務所に連絡してください。事務所で変えると、ここにも出ます（↻ で最新にします）。</div>`;
 }
 
 async function doSave(op, msg){
   if (busy) return toast('いま読み込み中です。少し待ってください');
   busy = true; setSt('送信中…');
-  try { await editDocs(op); toast(msg); }
+  let ok = false;
+  try { await editDocs(op); toast(msg); ok = true; }
   catch(e){ if (e instanceof NeedLogin){ ui.phase = 'login'; } else alert(e.message + '\n\n送れていません。電波のよい所で、もう一度送ってください。'); }
   finally { busy = false; render(); }
+  return ok;
 }
 const ACT = {
   prev: () => { ui.day = addDays(ui.day, -1); render(); },
@@ -397,10 +405,12 @@ const dayKey = ds => String(+ds.slice(8));
 function markOf(pid, ds){ const r = (data.docs.maru || []).find(x => x.pid === pid && x.month === ds.slice(0, 7)), k = dayKey(ds);
   return r ? { m:r.d[k] || '', why:(r.why || {})[k] || '' } : { m:'', why:'' }; }
 const shortWhy = w => /^施設/.test(w) ? '立入不可' : /^施術者/.test(w) ? '都合' : w.replace(/のため$/, '').replace(/（.*$/, '').replace(/^体調不良$/, '体調');
+// 予定の行の右に 〇・× のボタン（〇はその場でつく。×だけ理由を選ぶ画面を出す）
 function mkBadge(rp, ds){
   if (!data.docs) return ''; const pid = docsPid(rp); if (!pid) return '';
-  const k = markOf(pid, ds);
-  return k.m === '〇' ? '<div class="mk o"><b>〇</b></div>' : k.m === '×' ? `<div class="mk x"><b>×</b><small>${esc(shortWhy(k.why))}</small></div>` : '<div class="mk none">〇×</div>';
+  const k = markOf(pid, ds), v = esc(rp.id);
+  return `<div class="qk"><button class="qo ${k.m === '〇' ? 'on' : ''}" data-act="qO" data-v="${v}" aria-label="〇（施術した）">〇</button>
+    <button class="qx ${k.m === '×' ? 'on' : ''}" data-act="qX" data-v="${v}" aria-label="×（お休み）">×${k.m === '×' ? `<small>${esc(shortWhy(k.why))}</small>` : ''}</button></div>`;
 }
 // 入院などで期間を選んだとき：その間の、この人の訪問曜日に × を入れる（最初の日は必ず）
 function periodDates(rp, ds, n){
@@ -431,7 +441,7 @@ function sheetHTML(){
   const now = cur.m ? `<div style="margin-top:8px">今：<b style="color:${cur.m === '〇' ? '#1d6b3a' : '#c0392b'}">${cur.m}</b>${cur.why ? '　' + esc(cur.why) : ''}</div>` : '<div class="hint" style="margin-top:8px">まだ〇×がついていません</div>';
   if (s.step === 'why') return wrap(now + `<div style="margin:14px 0 8px"><b>× の理由を選んでください</b></div>
     <div class="why">${WHY.map(w => `<button data-act="shWhy" data-v="${esc(w)}" class="${cur.m === '×' && cur.why.startsWith(w) ? 'on' : ''}">${esc(w)}${LONG.includes(w) ? ' <span class="hint">（期間を選べます）</span>' : ''}</button>`).join('')}</div>
-    <button class="btn" data-act="shBack">◀ もどる</button>`);
+    <div style="display:flex;gap:8px;justify-content:space-between">${s.quick ? '<button class="btn" data-act="shClose">やめる</button>' : '<button class="btn" data-act="shBack">◀ もどる</button>'}${cur.m === '×' ? '<button class="btn danger" data-act="shClear">×を消す</button>' : ''}</div>`);
   if (s.step === 'per') return wrap(`<div style="margin:14px 0 4px"><b>${esc(s.why)}：どのくらいの期間ですか？</b></div>
     <div class="hint">選ぶと、その間の訪問日にも × が入ります（もう〇がついている日はそのまま）。わからなければ「その日だけ」。</div>
     <div class="per">${PERIOD.map(([n, l]) => `<button data-act="shPer" data-v="${n}">${l}</button>`).join('')}</div>
@@ -441,9 +451,16 @@ function sheetHTML(){
     <div style="display:flex;gap:8px;justify-content:space-between">${cur.m ? '<button class="btn danger" data-act="shClear">〇×を消す</button>' : '<span></span>'}<button class="btn" data-act="shClose">閉じる</button></div>`);
 }
 async function saveMark(dates, mark, why, msg){
-  const s = ui.sheet, rp = data.route.patients.find(p => p.id === s.rpid), pid = docsPid(rp);
-  ui.sheet = null; render();
-  await doSave(d => setMarks(d, pid, dates, mark, why), msg);
+  const s = ui.sheet; ui.sheet = null;
+  await saveMarkFor(s.rpid, dates, mark, why, msg);
+}
+// 先に画面の〇×を変えてから送る（送れなかったら元にもどす）
+async function saveMarkFor(rpid, dates, mark, why, msg){
+  const rp = data.route.patients.find(p => p.id === rpid), pid = docsPid(rp); if (!pid) return;
+  if (busy) return toast('いま読み込み中です。少し待ってください');
+  const before = JSON.stringify(data.docs.maru || []);
+  data.docs.maru ||= []; setMarks(data.docs, pid, dates, mark, why); render();
+  if (!(await doSave(d => setMarks(d, pid, dates, mark, why), msg))){ data.docs.maru = JSON.parse(before); render(); }
 }
 Object.assign(ACT, {
   shClose: () => { ui.sheet = null; render(); },
@@ -456,6 +473,12 @@ Object.assign(ACT, {
     if (dates.length > 1 && !confirm(`${mdw(dates[0])}〜${mdw(dates[dates.length - 1])} の訪問日 ${dates.length}日分に × （${why}）を入れますか？`)) return;
     saveMark(dates, '×', why, dates.length > 1 ? `× を ${dates.length}日分 つけました` : `×（${why}）をつけました`); },
   shClear: () => { const s = ui.sheet; saveMark([s.ds], '', '', '〇×を消しました'); },
+  // 予定の行の 〇・× ボタン
+  qO: rpid => { const rp = data.route.patients.find(p => p.id === rpid), pid = rp && docsPid(rp); if (!pid) return; const ds = ui.day;
+    if (markOf(pid, ds).m === '〇'){ if (confirm('〇を消しますか？')) saveMarkFor(rpid, [ds], '', '', '〇を消しました'); return; }
+    if (ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return;
+    saveMarkFor(rpid, [ds], '〇', '', '〇をつけました'); },
+  qX: rpid => { ui.sheet = { rpid, ds:ui.day, step:'why', quick:true }; render(); },
 });
 
 /* ---------- 設定 ---------- */
@@ -517,7 +540,7 @@ document.addEventListener('click', e => {
     if (t.dataset.tab === 'docs'){ if (!cfg.staff) return toast('先に ↻ で最新にしてください'); location.href = 'docs.html'; return; }
     ui.tab = t.dataset.tab; render(); scrollTo(0, 0); return; }
   const d = e.target.closest('[data-day]'); if (d){ ui.day = d.dataset.day; render(); return; }
-  const v = e.target.closest('.v[data-rp]'); if (v && !ui.sheet){ if (!data.docs) return toast('書類のデータがまだ届いていません'); ui.sheet = { rpid:v.dataset.rp, ds:ui.day, step:'main' }; render(); return; }
+  const v = e.target.closest('.v[data-rp]'); if (v && !ui.sheet && !e.target.closest('[data-act]')){ if (!data.docs) return toast('書類のデータがまだ届いていません'); ui.sheet = { rpid:v.dataset.rp, ds:ui.day, step:'main' }; render(); return; }
   const a = e.target.closest('[data-act]'); if (!a) return;
   const k = a.dataset.act;
   if (k === 'reload') return loadAll(false);
