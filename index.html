@@ -124,6 +124,8 @@ nav.tabs button.on{ color:var(--accent); font-weight:bold; }
    ================================================================ */
 const DBX_APP_KEY = 'l07db9qxvdfuly5';   // Dropbox に登録したアプリの「App key」（秘密ではない）
 const FOLDER_RE = /^（セリオ）⇔(\d+)\s*(.+)$/, APP_DIR = '■セリオアプリ', SYS = 'システム用（さわらない）';
+const OFFICE_RE = /^（セリオ）■事務/, OFFICE_DIR = '■セリオ事務所アプリ', isOffice = p => String(p || '').endsWith('/' + OFFICE_DIR);
+const toRoute = () => { location.replace('route.html'); };
 const ROUTE_FILE = `/${SYS}/ルート表/ルート表データ.json`, DOCS_FILE = `/${SYS}/書類作成/書類データ.json`;
 const K = { auth:'serio-m-auth', pkce:'serio-m-pkce', cfg:'serio-m-cfg', cache:'serio-m-cache', mock:'serio-m-mock' };
 const TEST = location.hash === '#test' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // 試し用（このPCの中だけ）
@@ -287,6 +289,11 @@ async function findFolders(){
   for (const c of cands){
     try { const l = await B.list(c + '/' + SYS); if (l.some(e => e.name === '書類作成' || e.name === 'ルート表')) out.push(c); } catch(e){}
   }
+  // 事務所スタッフ：「（セリオ）■事務　」が見えるアカウントなら、事務所のルート表を見るだけのページ（route.html）も選べる
+  for (const e of root.filter(e => e.tag === 'folder' && OFFICE_RE.test(e.name))){
+    const c = e.path + '/' + OFFICE_DIR;
+    try { const l = await B.list(c + '/' + SYS + '/ルート表'); if (l.some(x => x.name === 'ルート表データ.json')) out.unshift(c); } catch(err){}
+  }
   return out;
 }
 async function readJSON(path){
@@ -379,7 +386,7 @@ const ACT = {
   next: () => { ui.day = addDays(ui.day, 1); render(); },
   today: () => { ui.day = todayStr(); render(); },
   login: () => login(),
-  pick: i => { cfg = { base:ui.choices[i] }; jset(K.cfg, cfg); ui.choices = null; loadAll(true); },
+  pick: i => { const b = ui.choices[i]; cfg = isOffice(b) ? { base:b, office:true } : { base:b }; jset(K.cfg, cfg); ui.choices = null; if (cfg.office) return toRoute(); loadAll(true); },
   refind: () => { if (!confirm('フォルダを探し直しますか？')) return; cfg = {}; localStorage.removeItem(K.cfg); start(); },
   logout: async () => { if (!confirm('このスマホからログアウトして、スマホに残っている予定などを消しますか？\n（Dropbox のデータは消えません）')) return;
     await B.revoke();
@@ -523,8 +530,8 @@ function render(){
     return;
   }
   if (ui.phase === 'pick'){
-    app.innerHTML = `<div class="card"><b>どのフォルダを使いますか？</b><div class="hint">自分の名前のフォルダを選んでください</div>
-      ${ui.choices.map((c, i) => `<button class="btn big" style="margin-top:8px;text-align:left" data-act="pick" data-v="${i}">${esc(c.split('/')[1] || c)}</button>`).join('')}</div>`;
+    app.innerHTML = `<div class="card"><b>どのフォルダを使いますか？</b><div class="hint">施術者は自分の名前のフォルダ、事務所の人は「事務所」を選んでください</div>
+      ${ui.choices.map((c, i) => `<button class="btn big" style="margin-top:8px;text-align:left" data-act="pick" data-v="${i}">${isOffice(c) ? '🏢 事務所（ルート表を見るだけ）' : esc(c.split('/')[1] || c)}</button>`).join('')}</div>`;
     return;
   }
   if (ui.phase === 'error'){
@@ -559,10 +566,11 @@ async function start(){
     if (!cfg.base){
       ui.msg = 'フォルダを探しています…'; render();
       const found = await findFolders();
-      if (!found.length){ ui.phase = 'error'; ui.msg = 'セリオのフォルダ（「（セリオ）⇔番号 名前」の中の「■セリオアプリ」）が見つかりません。パソコンで Dropbox にログインしているのと同じアカウントか確かめて、事務所に連絡してください。'; return render(); }
+      if (!found.length){ ui.phase = 'error'; ui.msg = 'セリオのフォルダ（施術者は「（セリオ）⇔番号 名前」の中の「■セリオアプリ」、事務所の人は「（セリオ）■事務　」）が見つかりません。パソコンで Dropbox にログインしているのと同じアカウントか確かめて、事務所に連絡してください。'; return render(); }
       if (found.length > 1){ ui.phase = 'pick'; ui.choices = found; return render(); }
-      cfg = { base:found[0] }; jset(K.cfg, cfg);
+      cfg = isOffice(found[0]) ? { base:found[0], office:true } : { base:found[0] }; jset(K.cfg, cfg);
     }
+    if (cfg.office) return toRoute();   // 事務所スタッフ：ルート表を見るだけのページへ
     if (data) ui.phase = 'ready';   // まず前回の分を出して、裏で最新にする
     await loadAll(true);
   } catch(e){
