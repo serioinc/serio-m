@@ -1562,7 +1562,7 @@ function payStar(p){
 const payReportsAuto = (th, mk) => S.doctor.filter(d => { const p = P.get(d.pid); return p && mxIsOf(p, th) && (d.consentFor ? shiftMonth(d.consentFor.slice(0, 7), -1) === mk : (d.date || '').slice(0, 7) === mk); }).length;
 function payReports(th, mk){
   if (STAFF) return +(((S.payMine || {}).reports || {})[mk]) || 0;
-  const v = S.payAdj['rep|' + mk + '|' + th]; return v != null && v !== '' ? +v : payReportsAuto(th, mk);
+  const v = S.payAdj['rep|' + mk + '|' + th]; return v != null && v !== '' ? +v : 0;   // 事務所が手で入れる（本人 2026-12-16）。入れていなければ 0
 }
 const payOffice = p => (p.doctor && p.doctor.office) || '';
 // 数えるかたまり：セリオ治療院・セリオ上里の患者は施術者がちがっても合算、ほかの施術所（出張届）は施術者ごと
@@ -1576,13 +1576,17 @@ function payAt(mk){   // その日・そのかたまり・その場所で何人�
   if (STAFF && S.payMine) for (const [k, n] of Object.entries((S.payMine.others || {})[mk] || {})) at[k] = (at[k] || 0) + n;   // 合算する施設の、ほかの施術者の人数
   return at;
 }
-const payPatients = (th, mk) => S.patients.filter(p => mxIsOf(p, th) && ((p.mx && p.active) || mxHas(p, mk) || mxEndIn(p, mk)));
+const payPatients = (th, mk) => S.patients.filter(p => mxIsOf(p, th) && ((p.active && !p.notMine) || mxHas(p, mk) || mxEndIn(p, mk)));
+// マッサージ部位数＝患者の「指示部位」の数（本人 2026-12-16）。指示部位がなければ、取り込んだ〇×表の部位数
+const payParts = p => (p.sites && p.sites.length) || +z2h((p.mx && p.mx.parts) || '') || 0;
+// 温罨法＝患者ごとに入れた「あり・なし」（p.onpou）。入れていなければ、取り込んだ〇×表の「温」
+const payOn = p => p.onpou != null ? (p.onpou ? 1 : 0) : /温/.test((p.mx && p.mx.on) || '') ? 1 : 0;
 function payCalc(th, mk){
   const C = S.payConf, ps = payPatients(th, mk), nd = daysIn(mk);
   const at = payAt(mk);
   const rows = mxGroups(ps).map(g => ({ name:g.name, rows:g.ps.map(p => {
     const mx = p.mx || {}, kb = mx.kubun || (p.henkei ? '変' + (p.henkeiParts || '') : '');
-    const ma = +z2h(mx.parts || '') || 0, hk = +((kb.match(/変\s*(\d+)/) || [])[1] || 0), on = /温/.test(mx.on || '') ? 1 : 0;
+    const ma = payParts(p), hk = +((kb.match(/変\s*(\d+)/) || [])[1] || 0), on = payOn(p);
     const days = maruDays(p.id, mk).filter(d => d <= nd), v = [0, 0, 0, 0];
     for (const d of days){ const n = at[payKey(p) + '|' + d] || 1; v[n === 1 ? 0 : n === 2 ? 1 : n < 10 ? 2 : 3]++; }
     const unit = C.ma * ma + C.hk * hk + C.on * on, sales = unit * days.length + v.reduce((a, x, i) => a + x * C.v[i], 0), rate = payRate(th, p.id);
@@ -1667,13 +1671,13 @@ function payInfoParse(sheets){
 // 計算表（画面と印刷で同じ）
 function payTable(c, edit){
   const C = S.payConf;
-  const row = r => `<tr><td>${esc(r.fac)}</td><td>${esc(mxName(r.p))}${r.hk ? `(変)${r.hk}` : ''}${r.warn && !STAFF ? ' <span class="tag warn">部位数が空</span>' : ''}${r.noOff && !STAFF ? ' <span class="tag warn">施術所が空</span>' : ''}${edit === true && (/^個人/.test(r.fac || '個人') || S.payBld[r.p.id]) ? ` <input type="text" data-pbld="${r.p.id}" value="${esc(S.payBld[r.p.id] || '')}" placeholder="同じ家の名前" title="同じ家・同じ建物の人どうしは、同じ名前を入れると1か所として数えます" style="width:90px;font-size:12px">` : ''}</td>${!STAFF && edit ? `<td class="c"><button class="star ${r.star ? 'on' : ''}" data-act="pStar" data-v="${r.p.id}" title="押すと★（明細書発行料の対象）を付けたり外したりします">${r.star ? '★' : r.sei ? '生' : '－'}</button></td>` : `<td class="c">${r.star ? '★' : r.sei ? '生' : '－'}</td>`}<td class="c">${r.ma || ''}</td><td class="c">${r.hk || ''}</td><td class="c">${r.on || ''}</td>
+  const row = r => `<tr><td>${esc(r.fac)}</td><td>${esc(mxName(r.p))}${r.hk ? `(変)${r.hk}` : ''}${r.warn && !STAFF ? ' <span class="tag warn">部位数が空</span>' : ''}${r.noOff && !STAFF ? ' <span class="tag warn">施術所が空</span>' : ''}${edit === true && (/^個人/.test(r.fac || '個人') || S.payBld[r.p.id]) ? ` <input type="text" data-pbld="${r.p.id}" value="${esc(S.payBld[r.p.id] || '')}" placeholder="同じ家の名前" title="同じ家・同じ建物の人どうしは、同じ名前を入れると1か所として数えます" style="width:90px;font-size:12px">` : ''}</td>${!STAFF && edit ? `<td class="c"><button class="star ${r.star ? 'on' : ''}" data-act="pStar" data-v="${r.p.id}" title="押すと★（明細書発行料の対象）を付けたり外したりします">${r.star ? '★' : r.sei ? '生' : '－'}</button></td>` : `<td class="c">${r.star ? '★' : r.sei ? '生' : '－'}</td>`}<td class="c">${r.ma || ''}</td><td class="c">${r.hk || ''}</td><td class="c">${!STAFF && edit ? `<button class="star ${r.on ? 'on' : ''}" data-act="pOn" data-v="${r.p.id}" title="押すと温罨法の あり・なし を変えます（この患者さんの毎月の計算に使います）">${r.on ? '1' : '－'}</button>` : r.on || ''}</td>
     <td class="num">${yen(r.unit)}</td><td class="c"><b>${r.n}</b></td>${r.v.map(n => `<td class="c">${n || ''}</td>`).join('')}
     <td class="c">${edit === true ? `<input type="number" data-prate="${r.p.id}" value="${Math.round(r.rate * 1000) / 10}" style="width:52px;${S.payRates[c.th + '|' + r.p.id] != null ? 'background:#fff3c4' : ''}">` : pct(r.rate)}</td><td class="num">${yen(r.sales)}</td><td class="num">${yen(r.pay)}</td></tr>`;
   return `<table class="list pay"><thead><tr><th>施設名</th><th>名前</th><th>一般★</th><th>ﾏｯｻｰｼﾞ<br>部位数</th><th>変形徒手<br>部位数</th><th>温罨法</th><th>施術単価</th><th>施術回数</th><th>訪問1<br>(1人)</th><th>訪問2<br>(2人)</th><th>訪問3<br>(3〜9人)</th><th>訪問4<br>(10人〜)</th><th>歩合率</th><th>保険売上<br>(100%)</th><th>歩合額</th></tr>
     <tr class="sub"><td></td><td></td><td></td><td class="c">${C.ma}</td><td class="c">${C.hk}</td><td class="c">${C.on}</td><td></td><td></td>${C.v.map(n => `<td class="c">${n}</td>`).join('')}<td></td><td></td><td></td></tr></thead><tbody>
     ${c.groups.map(g => `<tr class="g"><td colspan="13">【${esc(g.name)}】</td><td class="num">${yen(g.rows.reduce((a, r) => a + r.sales, 0))}</td><td class="num">${yen(g.rows.reduce((a, r) => a + r.pay, 0))}</td></tr>${g.rows.map(row).join('')}`).join('')}
-    ${c.extra.map(x => `<tr><td colspan="2">${x.t}</td><td colspan="10" class="hint">${x.k === 'rep' && edit && !STAFF ? `<input type="number" min="0" data-prep="${esc(c.th)}" value="${x.n}" style="width:60px;text-align:right"> 枚 × ${C.report}円（${+shiftMonth(c.mk, 1).slice(5)}/1付同意書）<span class="hint">　事務所で入れます（アプリの報告書から数えると ${payReportsAuto(c.th, c.mk)} 枚）</span>` : x.sub}</td><td class="c">${pct(x.rate)}</td><td class="num">${yen(x.a)}</td><td class="num">${yen(x.a * x.rate)}</td></tr>`).join('')}
+    ${c.extra.map(x => `<tr><td colspan="2">${x.t}</td><td colspan="10" class="hint">${x.k === 'rep' && edit && !STAFF ? `<input type="number" min="0" data-prep="${esc(c.th)}" value="${x.n}" style="width:60px;text-align:right"> 枚 × ${C.report}円（${+shiftMonth(c.mk, 1).slice(5)}/1付同意書）<span class="hint">　事務所で入れてください（参考：アプリの医師向け報告書は ${payReportsAuto(c.th, c.mk)} 枚）</span>` : x.sub}</td><td class="c">${pct(x.rate)}</td><td class="num">${yen(x.a)}</td><td class="num">${yen(x.a * x.rate)}</td></tr>`).join('')}
     ${c.adj.map(x => `<tr><td colspan="2">${edit ? `<input type="text" data-padj="${x.i}" data-k="t" value="${esc(x.t)}" placeholder="例）休みの人分・自費・マッサージのみ" style="width:100%">` : esc(x.t)}</td><td colspan="10">${edit ? `<button class="small danger" data-act="pDel" data-v="${x.i}">この行を消す</button>` : ''}</td><td class="c">${pct(x.rate)}</td>
       <td class="num">${edit ? `<input type="number" data-padj="${x.i}" data-k="a" value="${+x.a || 0}" style="width:90px;text-align:right">` : yen(+x.a || 0)}</td><td class="num">${yen((+x.a || 0) * x.rate)}</td></tr>`).join('')}
     ${edit ? '<tr><td colspan="15"><button class="small" data-act="pAdd">＋ そのほかの行を足す（休みの人分・自費・マッサージのみの日など。売上(100%)の金額を入れる・引くときはマイナス）</button></td></tr>' : ''}
@@ -3194,6 +3198,7 @@ function openPatient(id){
     <label>病院名</label><input type="text" id="e_hosp" value="${esc(p.consent.hospital)}">
     <label>適用期間（自）</label><div><input type="date" id="e_cfrom" value="${esc(p.consent.from)}"> 〜 <b id="e_cto">${p.consent.from ? jdate(consentTo(p.consent.from)) : ''}</b> <span class="hint">（至）は自動計算</span></div>
     <label>要否</label><input type="text" id="e_youhi" value="${esc(p.consent.youhi)}" placeholder="例）深谷市">
+    <label>温罨法</label><label style="text-align:left;color:var(--ink)"><input type="checkbox" id="e_on" ${payOn(p) ? 'checked' : ''}> 温罨法あり（委託費の計算に使います）</label>
     <label>変形徒手矯正</label><div><label style="color:var(--ink)"><input type="checkbox" id="e_hk" ${p.henkei ? 'checked' : ''}> 変形徒手矯正を行う（報告書が毎月）</label>　部位数 <input type="number" id="e_hkp" value="${p.henkeiParts ?? ''}" style="width:60px"></div>
     <h4>個人日報（毎月同じ部分）</h4>
     <label>個人日報</label><label style="text-align:left;color:var(--ink)"><input type="checkbox" id="e_nip" ${p.nippoOn ? 'checked' : ''}> 個人日報を作る（「個人日報」の一覧に出す）</label>
@@ -3229,6 +3234,7 @@ function openPatient(id){
     p.sites = SITES.filter(s => dlg.querySelector(`#e_sites .chip.on[data-site="${s}"]`)); p.sitesLabel = sitesLabel(p.sites);
     p.caremane = $('#e_cm').checked; p.active = $('#e_act').checked; p.henkei = $('#e_hk').checked; p.nippoOn = $('#e_nip').checked;
     p.henkeiParts = $('#e_hkp').value ? +$('#e_hkp').value : null;
+    if ($('#e_on') && $('#e_on').checked !== !!payOn(p)) p.onpou = $('#e_on').checked;
     const cfrom = $('#e_cfrom').value;
     p.consent = { ...p.consent, hospital:$('#e_hosp').value.trim(), from:cfrom, to:consentTo(cfrom), youhi:$('#e_youhi').value.trim(), doctor:$('#e_dr').value.trim() || p.consent.doctor };
     p.disease = $('#e_dis').value.trim(); p.goal = $('#e_goal').value.trim(); p.policy = $('#e_pol').value.trim(); p.memo = $('#e_memo').value.trim();
@@ -3552,15 +3558,15 @@ const parseWeek = s => WEEK.map((w, i) => String(s || '').includes(w) ? i : -1).
 const nmKey = s => sp(s).replace(/[(（].*$/, '').replace(/髙/g, '高').replace(/[﨑嵜]/g, '崎').replace(/[邊邉]/g, '辺').replace(/惠/g, '恵').replace(/冨/g, '富').replace(/[澤]/g, '沢').replace(/[國]/g, '国').replace(/[廣]/g, '広').replace(/[齋齊斎]/g, '斉').replace(/濵/g, '浜').replace(/德/g, '徳').replace(/ヶ/g, 'ケ');
 const z2h = s => String(s || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 const mxMonthFrom = s => { const m = z2h(s).match(/R\s*(\d{1,2})\s*[.．]\s*(\d{1,2})(?!\d)/); return m && +m[2] >= 1 && +m[2] <= 12 ? `${2018 + +m[1]}-${p2(+m[2])}` : ''; };
-// 〇×表に載せる人＝取り込んだ〇×表にいた人（p.mx がある人）と、その月に〇×がある人
+// 〇×表に載せる人＝利用中の人は全員（本人 2026-12-16）と、その月に〇×がある人・その月に終了した人
 const mxHas = (p, mk) => Object.keys((maruOf(p.id, mk) || {}).d || {}).length > 0;
 function mxPatients(mk){
   const th = mxTherapist(); if (!th) return [];
-  return S.patients.filter(p => (STAFF || mxIsOf(p, th)) && ((p.mx && p.active) || mxHas(p, mk) || mxEndIn(p, mk)));
+  return S.patients.filter(p => (STAFF || mxIsOf(p, th)) && ((p.active && !p.notMine) || mxHas(p, mk) || mxEndIn(p, mk)));
 }
 function mxOutside(mk){
   const th = mxTherapist(); if (!th) return [];
-  return S.patients.filter(p => (STAFF || mxIsOf(p, th)) && p.active && !p.mx && !mxHas(p, mk) && !p.notMine);
+  return [];   // 利用中の人は全員〇×表に入るので、「表に入っていない人」はいない（本人 2026-12-16）
 }
 // 〇×表に書く名前・施設名・曜日は、取り込んだ表の書き方のまま（なければアプリの登録）
 const mxFac = p => (p.mx && p.mx.fac) || p.facility || '';
@@ -4421,7 +4427,8 @@ const ACT = {
   xAdd: v => { const ords = S.patients.filter(p => p.mx && p.mx.order != null).map(p => +p.mx.order); commit(() => { S.patients.find(p => p.id === v).mx = { regNo:(S.patients.find(p => p.id === v) || {}).karte || '', group:MX_DEF_GROUP, order:(ords.length ? Math.max(...ords) : 0) + 1 }; }); openMaruInfo(v); }, xInfo: v => openMaruInfo(v), xImport: () => mxPickFile(), xFromDb: () => mxFromDropbox(), xSave: () => mxSave(),
   ...ROUTE_ACTS,
   sAddP: () => openSimpleAdd(),
-  xEnd: v => { if (!STAFF) openEnd(v); },   // 終了の手続きは事務所だけ（本人 2026-12-15）
+  xEnd: v => { if (!STAFF) openEnd(v); },
+  pOn: v => { const p = P.get(v); if (!p) return; const on = !payOn(p); commit(() => { S.patients.find(x => x.id === v).onpou = on; }, p.name + ' さん：温罨法' + (on ? 'あり' : 'なし')); },   // 終了の手続きは事務所だけ（本人 2026-12-15）
   pEnd: v => { if (dlg.open) dlg.close(); openEnd(v); }, pUnEnd: v => { if (dlg.open) dlg.close(); unEnd(v); },
   xNotMine: v => { const p = P.get(v); if (!p || !confirm(`${p.name} さんは、担当ではありませんか？\n（この一覧から外し、事務所に伝えます）`)) return;
     commit(() => { S.patients.find(q => q.id === v).notMine = { by:STAFF || mxTherapist() || '事務所', at:todayStr() }; }, '事務所に伝えます'); },
