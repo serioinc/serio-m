@@ -850,6 +850,7 @@ const Sync = {
       for await (const [name] of this.dir.entries()) if (this.isConflict(name)) { conflict = true; break; }
       if (f.lastModified !== this.lastMod || conflict || this.ver > this.synced) await this.sync();
     } catch(e){ await this.sync(); }
+    if (VIEW && this.state === 'on' && !this.busy && await LineOffs.read(this.dir).catch(() => false)) await this.sync();
   },
   isConflict: name => name !== DATA_FILE && name.startsWith('ルート表データ') && name.endsWith('.json') && /競合|conflict/i.test(name),
   async sync(){
@@ -860,7 +861,8 @@ const Sync = {
       const v0 = this.ver;
       try {
         const r = await this.readFile(DATA_FILE), bad = staffMismatch(r.data); if (bad) throw new Error(bad);
-        const d = normalize(r.data), changed = JSON.stringify(d) !== JSON.stringify(S);
+        if (VIEW) await LineOffs.read(this.dir).catch(() => {});
+        const d = VIEW ? LineOffs.apply(normalize(r.data)) : normalize(r.data), changed = JSON.stringify(d) !== JSON.stringify(S);
         if (changed){ S = d; reindex(); persist(); }
         this.lastMod = r.mod; this.synced = v0; this.lastSync = Date.now(); this.err = ''; this.state = 'on';
         if (changed) this.refresh();
@@ -2368,7 +2370,7 @@ function viewOffs(){
   }
   const rows = list.map(o => `<tr class="click" data-act="editOff" data-v="${o.id}"><td>${esc(offDates(o))}</td>
     <td>${esc(o.therapist || '全員（医院の休業）')}</td><td>${o.sub ? '振替あり' + (hasSubT(o) ? '（' + fmt(+o.subStart) + '〜）' : '') : o.part || (o.therapist ? '休み' : '')}${o.pids && o.pids.length ? '<br><span class="hint">' + esc(offWho(o)) + '</span>' : ''}</td><td>${esc(o.note || '')}</td></tr>`).join('');
-  return `<div class="toolbar">
+  return lineUnknownBox() + `<div class="toolbar">
       <button data-act="offMonth" data-v="-1">◀</button><b style="font-size:16px;min-width:7em;text-align:center">${monthLabel(mk)}</b><button data-act="offMonth" data-v="1">▶</button>
       <span class="spacer"></span>
       <button data-act="offImport" class="primary">📋 LINEの文章から読み取る</button>
@@ -2481,6 +2483,63 @@ function parseOffText(text, base = new Date()){
   }
   const seen = new Set();
   return out.filter(r => { const k = [r.therapist, r.from, r.to, r.sub, r.part].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+/* ---- LINEから自動で届いた休みの連絡（本人 2026-12-17「ラインで本日休みですと入ったら拾って休みに表示されるように」） ----
+   LINEのグループに入れた公式アカウント → Google の仕組み（LINE取り込み\コード.gs）→ このフォルダの「LINE休み.json」。
+   中身は「休」などの入った連絡だけ：{ msgs:[{ id, at(送った時刻), who(LINEの名前), text }] }
+   事務所のPC：読み取れた休みを、休み予定に自動で入れる。id は連絡ごとに決まった物なので、2回入らない・消した物も戻らない。
+   だれの休みか分からない連絡は「休み」の画面に出し、LINEの名前と施術者を結び付けてもらう（施術者の line に覚える）。 */
+const LINE_FILE = 'LINE休み.json', LINE_DAYS = 14;
+const lineTherapist = (who, s = S) => { who = String(who || '').normalize('NFKC');
+  const t = s.therapists.find(t => t.line && t.line === who); if (t) return t.name;
+  return s.therapists.map(t => t.name).sort((a, b) => b.length - a.length).find(n => who.includes(n)) || null; };
+const LineOffs = {
+  msgs:[], mod:-1, last:0,
+  async read(dir){                                  // ファイルが変わっていたら読み直す
+    if (!dir) return false;
+    let f; try { f = await fsRead(await dir.getFileHandle(LINE_FILE)); } catch(e){ return false; }
+    if (f.mod === this.mod) return false;
+    try { const j = JSON.parse(f.text); this.msgs = Array.isArray(j.msgs) ? j.msgs : []; this.mod = f.mod; return true; } catch(e){ return false; }
+  },
+  // 連絡ごとに読み取る。「本日・今日・明日・明後日」は送った日から数える
+  parse(s = S){
+    if (s !== S){ const S0 = S; S = s; try { return this.parse(s); } finally { S = S0; } }   // parseOffText は S の施術者名を使う
+    const lim = dstr(new Date(Date.now() - LINE_DAYS * 864e5)), out = [];
+    for (const m of this.msgs){
+      const at = new Date(m.at); if (!m.id || isNaN(at)) continue;
+      const dd = n => { const x = new Date(at); x.setDate(x.getDate() + n); return `${x.getMonth() + 1}/${x.getDate()}`; };
+      const text = String(m.text || '').normalize('NFKC').replace(/\s*\n\s*/g, ' ')
+        .replace(/明後日|あさって/g, dd(2)).replace(/明日|あした/g, dd(1)).replace(/本日|今日/g, dd(0));
+      const th = lineTherapist(m.who, s);
+      const recs = parseOffText(`00:00\t${th || '?'}\t${text}`, at).filter(r => r.therapist !== '' && (r.to || r.from) >= lim);
+      recs.forEach((r, i) => out.push({ m, id:'L' + m.id + '_' + i, r }));
+    }
+    return out;
+  },
+  same: (o, r) => o.therapist === r.therapist && o.from === r.from && (o.to || '') === (r.to || '') && (o.part || '') === (r.part || ''),
+  rec: x => ({ id:x.id, therapist:x.r.therapist, from:x.r.from, to:x.r.to || '', part:x.r.to ? '' : x.r.part || '', sub:x.r.to ? '' : x.r.sub || '', note:'LINE' }),
+  ignored(){ try { return JSON.parse(localStorage.getItem('serio-route-lineIgnore') || '[]'); } catch(e){ return []; } },
+  unknown(){ const ig = this.ignored(); return this.parse().filter(x => !x.r.therapist && !ig.includes(x.m.id)).filter((x, i, a) => a.findIndex(y => y.m.id === x.m.id) === i); },
+  async pull(force){                                // 事務所のPC：休み予定に入れる
+    if (STAFF || Sync.state !== 'on' || !Sync.dir) return;
+    if (!force && Date.now() - this.last < 20000) return; this.last = Date.now();
+    const changed = await this.read(Sync.dir); if (!this.msgs.length) return;
+    const add = this.parse().filter(x => x.r.therapist && !S.offs.some(o => o.id === x.id || this.same(o, x.r)) && !(S.deleted || {})[x.id]);
+    if (add.length) commit(() => add.forEach(x => S.offs.push(this.rec(x))), `LINEの連絡から休みを${add.length}件入れました`);
+    else if (changed && ui.tab === 'offs' && !dlg.open) render();
+  },
+  apply(d){                                         // 見るだけの画面：読み込んだデータに足して見せる（保存はしない）
+    for (const x of this.parse(d)) if (x.r.therapist && !d.offs.some(o => o.id === x.id || this.same(o, x.r)) && !(d.deleted || {})[x.id]) d.offs.push(this.rec(x));
+    return d;
+  },
+};
+function lineUnknownBox(){
+  const xs = LineOffs.unknown(); if (!xs.length) return '';
+  const opts = S.therapists.map(t => `<option>${esc(t.name)}</option>`).join('');
+  return `<div class="panel" style="border:2px solid #e0a100;background:#fffaf0;margin-bottom:10px"><b>⚠ LINEの休みの連絡で、だれの休みか分からないものがあります</b>
+    <div class="hint">LINEの名前と施術者を結び付けると、休み予定に入ります（次からはその名前の連絡は自動で入ります）。</div>
+    <table class="list" style="margin-top:6px"><tbody>${xs.map((x, i) => `<tr><td style="white-space:nowrap">${esc(md(dstr(new Date(x.m.at))))}</td><td><b>${esc(x.m.who || '（名前なし）')}</b></td><td class="hint" style="max-width:360px">${esc(x.m.text)}</td>
+      <td style="white-space:nowrap"><select id="lineT${i}"><option value="">施術者を選ぶ</option>${opts}</select> <button class="primary" data-act="lineLink" data-v="${i}">結び付ける</button> <button data-act="lineIgnore" data-v="${esc(x.m.id)}">関係ない</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 const IMG_HINT = '画像のままでは読み取れません。画像の文字を、次の手順で文字に変えてから貼り付けてください。\n\n'
   + '1. 画像を画面に出したまま、キーボードで「Windowsキー + Shift + S」を押す\n'
@@ -2595,6 +2654,12 @@ document.addEventListener('click', e => {
     else if (a === 'editOff') openOff(v);
     else if (a === 'newOff') openOff(null, { from: ui.offMonth && ui.offMonth !== monthKey(new Date()) ? ui.offMonth + '-01' : todayStr() });
     else if (a === 'offImport') openOffImport();
+    else if (a === 'lineLink'){
+      const x = LineOffs.unknown()[+v], t = ($('#lineT' + v) || {}).value; if (!x) return; if (!t) return alert('施術者を選んでください');
+      commit(() => { const th = S.therapists.find(o => o.name === t); if (th) th.line = String(x.m.who || '').normalize('NFKC'); }, `「${x.m.who}」を${t}さんとして覚えました`);
+      LineOffs.pull(true);
+    }
+    else if (a === 'lineIgnore'){ const ig = LineOffs.ignored(); ig.push(v); localStorage.setItem('serio-route-lineIgnore', JSON.stringify(ig.slice(-200))); render(); }
     else if (a === 'newPatient') openPatient(null);
     else if (a === 'openPatient') openPatient(v);
     else if (a === 'openVisit') openVisit(v);
