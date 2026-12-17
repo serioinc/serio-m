@@ -1843,9 +1843,42 @@ const offDays = r => (r.to && r.to !== r.from ? `${wdS(r.from)}〜${wdS(r.to)}` 
 const offSubT = r => r.subTime ? ' ' + r.subTime + '〜' : r.subPart ? '（' + esc(r.subPart) + '）' : '';
 const offSub = r => r.kind === 'each' ? (r.subs || []).map(x => `${esc(x.name)}様 ${x.kind === 'date' ? `振替 → <b>${wdS(x.sub)}${x.subTime ? ' ' + x.subTime + '〜' : ''}</b>` : x.kind === 'tbd' ? '振替あり（日にち未定）' : '振替なし'}`).join('　／　')
   : r.kind === 'date' ? `振替あり → <b>${wdS(r.sub)}${offSubT(r)}</b>` : r.kind === 'tbd' ? '振替あり（日にちはまだ決まっていない）' : '振替なし';
-const offState = r => r.cancel ? (r.cancelDone ? ['ok', '取り消しを受け付けました'] : ['warn', '取り消しを送りました（事務所の確認待ち）']) : r.done ? ['ok', '事務所で受け付けました'] : ['', '送りました（事務所の確認待ち）'];
-const ofBlank = () => ({ from:'', to:'', part:'', who:'all', pids:[], kind:'none', sub:'', subTime:'', note:'' });
+const offState = r => r.cancel ? (r.cancelDone ? ['ok', '取り消しを受け付けました'] : ['warn', '取り消しを送りました（事務所の確認待ち）']) : r.auto ? ['ok', 'ルート表に入りました'] : r.done ? ['ok', '事務所で受け付けました'] : offUrgent(r) ? ['', '送りました（まもなくルート表に入ります）'] : ['', '送りました（事務所の確認待ち）'];
+const ofBlank = () => ({ from:'', to:'', part:'', who:'all', pids:[], kind:'none', sub:'', subTime:'', note:'', mxOff:[] });
 const wdIx = ds => (new Date(ds + 'T00:00').getDay() + 6) % 7;   // 0=月 … 6=日（visitDays と同じ）
+/* 休みの連絡の種類（本人 2026-12-17）：翌月の休みは15日までに送る（事務所が確認して施設の予定表へ）。
+   当日・翌日の休み＝「急」：事務所の確認を待たずにルート表へ自動で入れ、〇×表は一覧で確かめて×（施術者都合）にする。
+   締切（休む月の前の月の15日）より後に送った休み＝「締切後」：施設の予定表・カレンダーにまだ載っていないので目印を付ける。 */
+const offDeadline = from => shiftMonth(from.slice(0, 7), -1) + '-15';
+const offUrgent = r => !!(r.from && r.at) && r.from <= dayAfter(r.at);
+const offLate = r => !!(r.from && r.at) && !offUrgent(r) && r.at > offDeadline(r.from);
+const offFlag = r => offUrgent(r) ? '急' : offLate(r) ? '締切後' : '';
+const offFlagTag = r => { const f = offFlag(r); return f === '急' ? '<span class="tag ng">当日・翌日</span> ' : f === '締切後' ? '<span class="tag warn">締切後</span> ' : ''; };
+// 当日・翌日の休み：その日に訪問する人（〇×表を×にする候補）。連休は14日まで
+function ofMxItems(o){
+  if (!o.from || o.from > dayAfter(todayStr())) return [];
+  const last = o.to && o.to > o.from ? o.to : o.from, one = last === o.from, out = [];
+  for (let ds = o.from, n = 0; ds <= last && n < 14; ds = dayAfter(ds), n++){
+    const ps = one && o.who === 'some' ? (o.pids || []).map(id => P.get(id)).filter(Boolean) : activePatients().filter(p => (p.visitDays || []).includes(wdIx(ds)));
+    for (const p of ps){ const m = maruOf(p.id, ds.slice(0, 7)), mark = m ? m.d[String(+ds.slice(8))] || '' : ''; out.push({ key:p.id + '|' + ds, p, ds, mark }); }
+  }
+  return out;
+}
+const ofMxPicked = o => ofMxItems(o).filter(x => !(o.mxOff || []).includes(x.key) && !(x.mark === '〇' && !(o.mxOn || []).includes(x.key)));
+function ofMxHTML(o){
+  const items = ofMxItems(o); if (!items.length) return '';
+  const multi = new Set(items.map(x => x.ds)).size > 1, on = new Set(ofMxPicked(o).map(x => x.key));
+  return `<div style="margin-bottom:12px;padding:10px 12px;background:#fff4f2;border:1px solid #f0b8ae;border-radius:8px"><b>〇×表</b>（当日・翌日の休み）
+    <div class="hint" style="font-size:14px">✓の人の〇×表を「×（施術者都合）」にします。休まずに行く人は✓を外してください。</div>
+    ${items.map(x => `<label style="display:flex;align-items:center;gap:8px;font-size:17px;padding:4px 0"><input type="checkbox" data-ofx="${x.key}" ${on.has(x.key) ? 'checked' : ''} style="width:20px;height:20px">${multi ? wdS(x.ds) + '　' : ''}${esc(x.p.name)} 様 <span class="hint">${esc(x.p.facility)}${x.mark === '〇' ? '（〇がついています）' : x.mark === '×' ? '（もう×です）' : ''}</span></label>`).join('')}</div>`;
+}
+// 〇×表の×（施術者都合）を付ける／外す（keys は '患者id|日付'）
+function ofMxApply(keys, on){
+  for (const k of keys){ const [pid, ds] = k.split('|'), mk = ds.slice(0, 7), d = String(+ds.slice(8));
+    let m = maruOf(pid, mk);
+    if (on){ if (!m){ m = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(m); } m.d[d] = '×'; m.why = { ...(m.why || {}), [d]:'施術者都合' }; }
+    else if (m && m.d[d] === '×' && m.why && m.why[d] === '施術者都合'){ delete m.d[d]; const w = { ...m.why }; delete w[d]; if (Object.keys(w).length) m.why = w; else delete m.why; } }
+}
 function ofEachHTML(o){   // 特定の人だけ休むとき：振替を人ごとに
   const ids = (o.pids || []).filter(id => P.get(id)), ps = o.ps || {};
   const kinds = [['none', '振替なし'], ['date', '振替あり（日にちが決まっている）'], ['tbd', '振替あり（日にちはまだ決まっていない）']];
@@ -1879,17 +1912,18 @@ function viewOffReq(){
         ${o.kind === 'date' ? `<div style="margin:0 0 6px 28px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">振替の日 <input type="date" data-of="sub" value="${o.sub}" style="font-size:17px">
           訪問時間 <input type="time" data-of="subTime" value="${o.subTime || ''}" style="font-size:17px"><span class="hint">いつもと同じ時間なら空のまま</span></div>` : ''}
         ${radio('kind', 'tbd', '振替あり（日にちはまだ決まっていない）')}</div>
+      ${ofMxHTML(o)}
       <div style="margin-bottom:14px"><b>メモ</b>（なくてもかまいません）<input type="text" data-of="note" value="${esc(o.note)}" placeholder="例：通院のため、研修 など" style="width:100%;font-size:16px;margin-top:6px"></div>
       <button class="primary big" data-act="ofSend" style="font-size:18px;padding:12px 28px">事務所に送る</button>
     </div>
     <h3 style="margin-top:18px">送った休みの連絡</h3>
     ${mine.length ? `<div class="card">${mine.map(r => { const [c, t] = offState(r);
       return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)">
-        <div style="flex:1;min-width:240px;font-size:17px"><b>${offDays(r)}</b>　${offSub(r)}${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}</div>
+        <div style="flex:1;min-width:240px;font-size:17px">${offFlagTag(r)}<b>${offDays(r)}</b>　${offSub(r)}${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}${r.mxSet && r.mxSet.length ? `<div class="hint">〇×表：${r.mxSet.length}件を×（施術者都合）にしました</div>` : ''}</div>
         <span class="tag ${c}">${t}</span>
         ${r.cancel ? '' : r.done ? `<button class="small" data-act="ofCancel" data-v="${r.id}">取り消しを連絡</button>` : `<button class="small danger" data-act="ofDel" data-v="${r.id}">取り消す</button>`}</div>`; }).join('')}</div>`
       : '<div class="hint" style="font-size:16px">まだありません</div>'}
-    <div class="hint" style="margin-top:10px;font-size:15px">送ると事務所に届き、事務所でルート表の休みに入れます。翌月の休み予定は15日（午前中）までに送ってください。</div></div>`;
+    <div class="hint" style="margin-top:10px;font-size:15px">送ると事務所に届き、事務所でルート表の休みに入れます。翌月の休み予定は15日（午前中）までに送ってください。<br>今日・明日の休みは、事務所の確認を待たずにルート表に入ります。</div></div>`;
 }
 function offSend(){
   const o = ui.of || {}, rec = { from:o.from, to:o.to && o.to !== o.from ? o.to : '', part:'', who:'all', kind:o.kind || 'none', sub:'', subTime:'', subPart:'', note:(o.note || '').trim() };
@@ -1904,21 +1938,25 @@ function offSend(){
       const miss = rec.subs.find(x => x.kind === 'date' && !x.sub); if (miss) return alert(`${miss.name}様の振替の日を入れてください`);
       rec.kind = 'each'; } }
   if (rec.kind === 'date'){ if (!o.sub) return alert('振替の日を入れてください'); if (rec.to) return alert('連休で振替があるときは、1日ずつ送ってください'); rec.sub = o.sub; rec.subTime = o.subTime || ''; }
-  const msg = `${offDays(rec)} の休みを事務所に送りますか？\n${offSub(rec).replace(/<[^>]+>/g, '')}${rec.note ? '\nメモ：' + rec.note : ''}`;
+  const mx = ofMxPicked(o).map(x => x.key), urgent = offUrgent({ from:rec.from, at:todayStr() });
+  const msg = `${offDays(rec)} の休みを事務所に送りますか？\n${offSub(rec).replace(/<[^>]+>/g, '')}${rec.note ? '\nメモ：' + rec.note : ''}`
+    + (urgent ? '\n\n今日・明日の休みなので、すぐルート表に入ります。' : '') + (mx.length ? `\n〇×表：${mx.length}件を×（施術者都合）にします。` : '');
   if (!confirm(msg.replace(/&amp;/g, '&'))) return;
-  commit(() => S.offreq.push({ id:uid('off'), th:STAFF, ...rec, at:todayStr() }), '休みの連絡を送りました');
+  commit(() => { S.offreq.push({ id:uid('off'), th:STAFF, ...rec, at:todayStr(), ...(mx.length ? { mxSet:mx } : {}) }); if (mx.length) ofMxApply(mx, true); }, '休みの連絡を送りました');
   ui.of = ofBlank(); render();
 }
 // 事務所：届いた休みの連絡（まだ受け付けていない物）
 function offReqCard(){
-  const list = S.offreq.filter(r => r.cancel ? !r.cancelDone : !r.done).sort((a, b) => a.from < b.from ? -1 : 1);
+  const list = S.offreq.filter(r => r.cancel ? !r.cancelDone : !r.done || (r.auto && !r.autoSeen)).sort((a, b) => a.from < b.from ? -1 : 1);
   if (!list.length) return '';
   const hub = !!(routeApi() && routeApi().addOff);
   return `<div class="card" style="margin-bottom:10px;border-color:var(--accent);background:#fffdf3"><b>✉ 施術者からの休みの連絡（${list.length}件）</b>
-    <span class="hint">${hub ? '「ルート表に入れる」を押すと、ルート表の休みに入ります（施設カレンダーにも出ます）。' : 'セリオ事務所.html で開くと、ボタン1つでルート表の休みに入れられます。'}</span>
+    <span class="hint">${hub ? '「ルート表に入れる」を押すと、ルート表の休みに入ります（施設カレンダーにも出ます）。今日・明日の休みは自動で入ります。' : 'セリオ事務所.html で開くと、ボタン1つでルート表の休みに入れられます。'}「締切後」の休みは、施設の予定表・カレンダーにまだ載っていません。</span>
     <table class="list" style="margin-top:6px"><tbody>${list.map(r => `<tr><td style="white-space:nowrap"><b>${esc(r.th)}さん</b><div class="hint">${mdS(r.at)} に連絡</div></td>
-      <td>${r.cancel ? '<b style="color:var(--danger)">取り消し：</b>' : ''}<b>${offDays(r)}</b>　${offSub(r)}${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}</td>
-      <td class="act" style="white-space:nowrap">${r.cancel
+      <td>${r.cancel ? '<b style="color:var(--danger)">取り消し：</b>' : ''}${offFlagTag(r)}<b>${offDays(r)}</b>　${offSub(r)}${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}${r.mxSet && r.mxSet.length ? `<div class="hint">〇×表：${r.mxSet.length}件を×（施術者都合）にしました</div>` : ''}${!r.cancel && r.auto ? '<div style="color:var(--ok);font-weight:700">✅ 自動でルート表に入れました</div>' : ''}</td>
+      <td class="act" style="white-space:nowrap">${!r.cancel && r.auto
+        ? `<button class="small" data-act="ofSeen" data-v="${r.id}">確認した</button>`
+        : r.cancel
         ? `${hub && r.routeOff ? `<button class="small primary" data-act="ofRDel" data-v="${r.id}">ルート表から消す</button> ` : ''}<button class="small" data-act="ofAck" data-v="${r.id}">受け付けた</button>`
         : `${hub ? `<button class="small primary" data-act="ofRAdd" data-v="${r.id}">ルート表に入れる</button> ` : ''}<button class="small" data-act="ofAck" data-v="${r.id}">${hub ? '入れずに受け付けた' : '受け付けた（ルート表は手で入れる）'}</button>`}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -4540,33 +4578,46 @@ async function mxSave(){
   } catch(e){ alert('保存できませんでした：' + e.message); }
 }
 
-const ACT = {
-  ofSend: () => offSend(),
-  ofDel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みの連絡を取り消しますか？`)) return; commit(() => { S.offreq = S.offreq.filter(x => x.id !== id); }, '取り消しました'); },
-  ofCancel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みは、事務所で受け付け済みです。\n取り消しを事務所に連絡しますか？`)) return; commit(() => { const x = S.offreq.find(y => y.id === id); x.cancel = true; x.cancelAt = todayStr(); }, '取り消しを送りました'); },
-  ofAck: id => commit(() => { const r = S.offreq.find(x => x.id === id); if (!r) return; if (r.cancel) r.cancelDone = todayStr(); else r.done = todayStr(); }, '受け付けました'),
-  ofRAdd: id => { const r = S.offreq.find(x => x.id === id), ra = routeApi(); if (!r || !ra || !ra.addOff) return;
+// 休みの連絡を、ルート表の休みに入れる（auto＝当日・翌日の休みを自動で。id を決めておくので、2台のPCで同時に動いても1件になる）
+function offToRoute(id, auto){ const r = S.offreq.find(x => x.id === id), ra = routeApi(); if (!r || !ra || !ra.addOff) return false;
+    const flag = offFlag(r), oid = i => 'q' + r.id + (i ? '_' + i : '');
     const tmin = t => t ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : '';
     if (r.kind === 'each'){
       const items = (r.subs || []).map(x => { const rid = (P.get(x.pid) || {}).routeId; return { ...x, rid, ok:!!rid && (!ra.hasPatient || ra.hasPatient(rid)) }; });
       const ok = items.filter(x => x.ok), lost = items.filter(x => !x.ok);
-      if (!ok.length) return alert('休む人がルート表の患者と結びつかないため、自動では入れられません。ルート表の「休み予定」に手で入れて、「入れずに受け付けた」を押してください。');
-      if (lost.length && !confirm(`ルート表の患者と結びつかない人がいます（${lost.map(x => x.name).join('・')}）。\n結びついている人だけを休みにして、ほかはメモに書きます。よろしいですか？`)) return;
+      if (!ok.length) return auto ? false : alert('休む人がルート表の患者と結びつかないため、自動では入れられません。ルート表の「休み予定」に手で入れて、「入れずに受け付けた」を押してください。');
+      if (lost.length && (auto || !confirm(`ルート表の患者と結びつかない人がいます（${lost.map(x => x.name).join('・')}）。\n結びついている人だけを休みにして、ほかはメモに書きます。よろしいですか？`))) return false;
       const lostTxt = lost.length ? '手で確認：' + lost.map(x => x.name + (x.kind === 'date' ? '（振替' + mdS(x.sub) + (x.subTime ? ' ' + x.subTime : '') + '）' : x.kind === 'tbd' ? '（振替未定）' : '')).join('・') : '';
-      const oids = ok.map((x, i) => ra.addOff({ th:r.th, from:r.from, to:'', part:r.part, sub:x.kind === 'date' ? x.sub : '', rpids:[x.rid], subStart:x.kind === 'date' ? tmin(x.subTime) : '',
+      const oids = ok.map((x, i) => ra.addOff({ oid:oid(i + 1), flag, th:r.th, from:r.from, to:'', part:r.part, sub:x.kind === 'date' ? x.sub : '', rpids:[x.rid], subStart:x.kind === 'date' ? tmin(x.subTime) : '',
         note:[i === 0 ? lostTxt : '', x.kind === 'tbd' ? '振替あり（日にち未定）' : '', r.note].filter(Boolean).join('　') }, `${r.th}さんの休みをルート表に入れました`));
-      commit(() => { const x = S.offreq.find(y => y.id === id); x.done = todayStr(); x.routeOff = oids.filter(Boolean).join(','); }, `${r.th}さんの休みをルート表に入れました（${ok.length}人分）`);
-      return;
+      commit(() => { const x = S.offreq.find(y => y.id === id); x.done = todayStr(); x.routeOff = oids.filter(Boolean).join(','); if (auto) x.auto = todayStr(); }, `${r.th}さんの休みをルート表に入れました（${ok.length}人分）`);
+      return true;
     }
     // 特定の人だけ：書類の患者 → ルート表の患者（routeId）。結びつかない人はメモに書く
     const some = r.who === 'some', link = (r.pids || []).map((pid, i) => ({ nm:(r.pnames || [])[i] || '', rid:(P.get(pid) || {}).routeId })), rpids = link.filter(x => x.rid && (!ra.hasPatient || ra.hasPatient(x.rid))).map(x => x.rid);
     const lost = link.filter(x => !rpids.includes(x.rid)).map(x => x.nm);
-    if (some && !rpids.length) return alert('休む人がルート表の患者と結びつかないため、自動では入れられません。ルート表の「休み予定」に手で入れて、「入れずに受け付けた」を押してください。');
-    if (some && lost.length && !confirm(`ルート表の患者と結びつかない人がいます（${lost.join('・')}）。\n結びついている人だけを休みにして、ほかはメモに書きます。よろしいですか？`)) return;
+    if (some && !rpids.length) return auto ? false : alert('休む人がルート表の患者と結びつかないため、自動では入れられません。ルート表の「休み予定」に手で入れて、「入れずに受け付けた」を押してください。');
+    if (some && lost.length && (auto || !confirm(`ルート表の患者と結びつかない人がいます（${lost.join('・')}）。\n結びついている人だけを休みにして、ほかはメモに書きます。よろしいですか？`))) return false;
     const note = [lost.length ? '休む人（手で確認）：' + lost.join('・') : '', r.kind === 'tbd' ? '振替あり（日にち未定）' : '', r.kind === 'date' && r.subPart && !r.subTime ? '振替は' + r.subPart : '', r.note].filter(Boolean).join('　');
     const st = r.kind === 'date' && r.subTime ? +r.subTime.slice(0, 2) * 60 + +r.subTime.slice(3, 5) : '';
-    const oid = ra.addOff({ ...r, note, rpids: some ? rpids : [], subStart:st }, `${r.th}さんの休みをルート表に入れました`);
-    commit(() => { const x = S.offreq.find(y => y.id === id); x.done = todayStr(); x.routeOff = oid || ''; }, `${r.th}さんの休みをルート表に入れました`); },
+    const rid = ra.addOff({ ...r, oid:oid(0), flag, note, rpids: some ? rpids : [], subStart:st }, `${r.th}さんの休みをルート表に入れました`);
+    commit(() => { const x = S.offreq.find(y => y.id === id); x.done = todayStr(); x.routeOff = rid || ''; if (auto) x.auto = todayStr(); }, `${r.th}さんの休みをルート表に入れました`); return true;
+}
+// 当日・翌日の休みは、事務所の確認を待たずにルート表へ（本人 2026-12-17「C 当日・翌日だけ自動」）
+function autoOffs(){
+  const ra = routeApi(); if (STAFF || !ra || !ra.addOff || (ra.ready && !ra.ready())) return;
+  for (const r of S.offreq.filter(r => !r.done && !r.cancel && offUrgent(r) && (r.to || r.from) >= todayStr())){
+    try { offToRoute(r.id, true); } catch(e){ console.error(e); } }
+}
+if (!STAFF) setInterval(autoOffs, 15000);
+
+const ACT = {
+  ofSend: () => offSend(),
+  ofDel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みの連絡を取り消しますか？`)) return; const mx = r.mxSet && r.mxSet.length && confirm('〇×表の×（施術者都合）も外しますか？') ? r.mxSet : []; commit(() => { S.offreq = S.offreq.filter(x => x.id !== id); if (mx.length) ofMxApply(mx, false); }, '取り消しました'); },
+  ofCancel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みは、事務所で受け付け済みです。\n取り消しを事務所に連絡しますか？`)) return; const mx = r.mxSet && r.mxSet.length && confirm('〇×表の×（施術者都合）も外しますか？') ? r.mxSet : []; commit(() => { const x = S.offreq.find(y => y.id === id); x.cancel = true; x.cancelAt = todayStr(); if (mx.length) ofMxApply(mx, false); }, '取り消しを送りました'); },
+  ofAck: id => commit(() => { const r = S.offreq.find(x => x.id === id); if (!r) return; if (r.cancel) r.cancelDone = todayStr(); else r.done = todayStr(); }, '受け付けました'),
+  ofRAdd: id => offToRoute(id, false),
+  ofSeen: id => commit(() => { const x = S.offreq.find(y => y.id === id); if (x) x.autoSeen = todayStr(); }, '確認しました'),
   ofRDel: id => { const r = S.offreq.find(x => x.id === id), ra = routeApi(); if (!r || !ra || !ra.delOff) return;
     if (!confirm(`ルート表から ${r.th}さんの ${offDays(r)} の休みを消しますか？`)) return;
     String(r.routeOff || '').split(',').filter(Boolean).forEach(oid => ra.delOff(oid, `${r.th}さんの休みをルート表から消しました`));
@@ -4725,6 +4776,7 @@ $('#main').addEventListener('change', e => {
   if (el.dataset.mont !== undefined){ ui.monT = el.value; render(); return; }
   if (el.dataset.rc){ ui.rc = { ...(ui.rc || {}), [el.dataset.rc]:el.value }; return; }
   if (el.dataset.nw){ ui.nw = { ...(ui.nw || {}), [el.dataset.nw]:el.value }; return; }
+  if (el.dataset.ofx){ const k = el.dataset.ofx, o = ui.of || {}, off = new Set(o.mxOff || []), on = new Set(o.mxOn || []); if (el.checked){ off.delete(k); on.add(k); } else { off.add(k); on.delete(k); } ui.of = { ...o, mxOff:[...off], mxOn:[...on] }; return; }
   if (el.dataset.ofp){ const p = new Set((ui.of || {}).pids || []); if (el.checked) p.add(el.dataset.ofp); else p.delete(el.dataset.ofp); ui.of = { ...(ui.of || {}), pids:[...p] }; render(); return; }
   if (el.dataset.ofs){ const [pid, k] = el.dataset.ofs.split('|'), ps = { ...((ui.of || {}).ps || {}) }; ps[pid] = { ...(ps[pid] || {}), [k]:el.value }; ui.of = { ...(ui.of || {}), ps }; if (k === 'kind') render(); return; }
   if (el.dataset.of){ ui.of = { ...(ui.of || {}), [el.dataset.of]:el.value }; if (['kind', 'to', 'from', 'who'].includes(el.dataset.of)) render(); return; }

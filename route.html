@@ -1218,7 +1218,7 @@ function mFacList(f){
 function mViewOffs(){
   const today = todayStr(), list = S.offs.filter(o => (o.to || o.from) >= today || (o.sub && o.sub >= today)).sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
   const rows = list.map(o => `<div class="m-offrow ${o.therapist ? '' : 'all'}"><div class="m-od">${esc(md(o.from))}${o.to ? '〜' + esc(md(o.to)) : ''}${o.part ? ' ' + esc(o.part) : ''}</div>
-    <div class="m-ow"><b>${esc(o.therapist ? o.therapist + 'さん' : '医院の休業')}</b>${o.therapist ? '' : '　' + esc(o.note || '')}${offWho(o) ? `<div class="m-pm">${esc(offWho(o))}</div>` : ''}${o.sub ? `<div class="m-sub">🔁 振替 ${esc(md(o.sub))}${hasSubT(o) ? ' ' + fmt(+o.subStart) + '〜' : ''}</div>` : ''}${o.therapist && o.note ? `<div class="m-pm">${esc(o.note)}</div>` : ''}</div></div>`).join('');
+    <div class="m-ow">${offFlagTag(o)}<b>${esc(o.therapist ? o.therapist + 'さん' : '医院の休業')}</b>${o.therapist ? '' : '　' + esc(o.note || '')}${offWho(o) ? `<div class="m-pm">${esc(offWho(o))}</div>` : ''}${o.sub ? `<div class="m-sub">🔁 振替 ${esc(md(o.sub))}${hasSubT(o) ? ' ' + fmt(+o.subStart) + '〜' : ''}</div>` : ''}${o.therapist && o.note ? `<div class="m-pm">${esc(o.note)}</div>` : ''}</div></div>`).join('');
   return `<h2 class="m-h">これからの休み・振替</h2>` + (rows || '<div class="m-empty">これからの休みはありません</div>');
 }
 /* 今：開いた時刻に、だれが・どこで・誰を施術しているか（本人 2026-12-17「水曜の15時に開くと、まずその時間にどの施術者が誰を施術してるかが分かるように」） */
@@ -2094,6 +2094,8 @@ function offsIn(mk){
   return S.offs.filter(o => o.from <= b && (o.to || o.from) >= a).sort((x, y) => x.from < y.from ? -1 : x.from > y.from ? 1 : 0);
 }
 const hasSubT = o => o.subStart != null && o.subStart !== '';
+// 施術者の休みの連絡から入った休みの目印（本人 2026-12-17）：当日・翌日＝急、15日の締切より後に届いた＝締切後（施設の予定表にまだ載っていない）
+const offFlagTag = o => o.flag === '急' ? '<span class="tag st">当日・翌日</span> ' : o.flag === '締切後' ? '<span class="tag seiho">締切後</span> ' : '';
 const offWho = o => o.pids && o.pids.length ? o.pids.map(id => { const p = P.get(id); return p ? dispName(p) : '（不明）'; }).join('・') + '様だけ' : '';
 const offDates = o => md(o.from) + (o.to ? '〜' + md(o.to) : '') + (o.part || '') + (offWho(o) ? '（' + offWho(o) + '）' : '') + (o.sub ? '→' + md(o.sub) + (hasSubT(o) ? ' ' + fmt(+o.subStart) + '〜' : '') : '');
 const offLabel = o => (o.therapist ? '' : (o.note || '休業') + ' ') + offDates(o);
@@ -2381,7 +2383,7 @@ function viewOffs(){
       .concat(subs.filter(o => o.sub === ds).map(o => offChip(o, 'sub')));
     cal += `<div class="cal-c ${w === 5 ? 'sat' : w === 6 ? 'sun' : ''} ${ds === today ? 'today' : ''}" data-act="calDay" data-v="${ds}"><div class="cal-d">${d}</div>${items.join('')}</div>`;
   }
-  const rows = list.map(o => `<tr class="click" data-act="editOff" data-v="${o.id}"><td>${esc(offDates(o))}</td>
+  const rows = list.map(o => `<tr class="click" data-act="editOff" data-v="${o.id}"><td>${offFlagTag(o)}${esc(offDates(o))}</td>
     <td>${esc(o.therapist || '全員（医院の休業）')}</td><td>${o.sub ? '振替あり' + (hasSubT(o) ? '（' + fmt(+o.subStart) + '〜）' : '') : o.part || (o.therapist ? '休み' : '')}${o.pids && o.pids.length ? '<br><span class="hint">' + esc(offWho(o)) + '</span>' : ''}</td><td>${esc(o.note || '')}</td></tr>`).join('');
   return lineUnknownBox() + `<div class="toolbar">
       <button data-act="offMonth" data-v="-1">◀</button><b style="font-size:16px;min-width:7em;text-align:center">${monthLabel(mk)}</b><button data-act="offMonth" data-v="1">▶</button>
@@ -2840,10 +2842,14 @@ window.routeApi = {
   openPatient(id){ if (STAFF || !P.has(id)) return false; ui.tab = 'patients'; render(); openPatient(id); return true; },
   // 書類作成アプリに施術者から届いた「休みの連絡」を、ルート表の休みに入れる／消す
   thName(th){ const ns = therapistNames(), k = spc(th); return ns.find(t => spc(t) === k) || ns.find(t => spc(t) && (k.startsWith(spc(t)) || spc(t).startsWith(k))) || th; },
-  addOff(rec, msg){ if (STAFF) return null; const id = uid('o');
+  // rec.oid＝決めた id（2台のPCで同時に入れても1件。消した物は入れ直さない）、rec.flag＝'急'（当日・翌日）／'締切後'
+  addOff(rec, msg){ if (STAFF) return null; const id = rec.oid || uid('o');
+    if (S.offs.some(o => o.id === id) || (S.deleted && S.deleted[id])) return id;
     const pids = rec.to ? [] : (rec.rpids || []).filter(x => P.has(x)), st = rec.to || !rec.sub ? '' : (rec.subStart ?? '');
-    commit(() => S.offs.push({ id, therapist:this.thName(rec.th), from:rec.from, to:rec.to || '', part:rec.to ? '' : (rec.part || ''), sub:rec.to ? '' : (rec.sub || ''), note:rec.note || '', pids, subStart:st }), msg || 'ルート表の休みに入れました');
+    commit(() => S.offs.push({ id, therapist:this.thName(rec.th), from:rec.from, to:rec.to || '', part:rec.to ? '' : (rec.part || ''), sub:rec.to ? '' : (rec.sub || ''), note:rec.note || '', pids, subStart:st, ...(rec.flag ? { flag:rec.flag } : {}) }), msg || 'ルート表の休みに入れました');
     return id; },
+  // 自動で休みを入れてよいか（共有のデータを読み終えているときだけ）
+  ready(){ return !STAFF && Sync.state === 'on' && S.therapists.length > 0; },
   // 書類作成アプリの患者（routeId）→ ルート表の患者がいるか
   hasPatient(id){ return P.has(id); },
   // 書類作成アプリの「終了の手続き」：状態を「終了」にして、訪問予定を外す（外した予定は患者に残し、戻すときに使う）
