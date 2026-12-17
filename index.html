@@ -242,7 +242,28 @@ const B = TEST ? Mock : Dbx;
 /* ---------- ログイン（PKCE：パスワードはこのページを通らない。Dropbox の画面で入れる） ---------- */
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+// iPhone のホーム画面のアイコンから開いたとき：Dropbox は別の窓（Safari）で開くため、ふつうのやり方ではログインがアイコンの方に残らない
+// （本人 2026-12-17「毎回起動時にドロップボックスでログインと出ないようにしたい」）
+// → Dropbox に「コード」を出してもらい、それをこの画面に貼り付けてログインする（1回だけ。そのあとはアイコンの方に残る）
+const IOS_APP = navigator.standalone === true;
+async function loginByCode(){
+  const v = rand(48), ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  ui.authUrl = 'https://www.dropbox.com/oauth2/authorize?' + new URLSearchParams({ client_id:DBX_APP_KEY, response_type:'code', code_challenge:ch, code_challenge_method:'S256', token_access_type:'offline' });
+  jset(K.pkce, { v, code:true, url:ui.authUrl, at:Date.now() });
+  ui.phase = 'code'; ui.msg = ''; render();
+}
+async function finishCode(code){
+  code = String(code || '').trim(); if (!code) return toast('コードを貼り付けてください');
+  const pk = jget(K.pkce) || {}; if (!pk.v || !pk.code){ ui.phase = 'login'; ui.msg = 'もう一度「Dropboxでログイン」を押してください'; return render(); }
+  const r = await net('https://api.dropboxapi.com/oauth2/token', { method:'POST', body:new URLSearchParams({ grant_type:'authorization_code', code, client_id:DBX_APP_KEY, code_verifier:pk.v }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok){ ui.msg = 'ログインできませんでした。コードが正しいか確かめるか、「① Dropboxを開く」からやり直してください（' + (j.error_description || j.error || r.status) + '）'; return render(); }
+  localStorage.removeItem(K.pkce);
+  jset(K.auth, { refresh:j.refresh_token, access:j.access_token, exp:Date.now() + j.expires_in * 1000 });
+  ui.phase = 'start'; ui.msg = ''; start();
+}
 async function login(){
+  if (IOS_APP && !TEST) return loginByCode();
   const v = rand(48), st = rand(16);
   const ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
   jset(K.pkce, { v, st });
@@ -386,6 +407,8 @@ const ACT = {
   next: () => { ui.day = addDays(ui.day, 1); render(); },
   today: () => { ui.day = todayStr(); render(); },
   login: () => login(),
+  pasteCode: async () => { try { const t = await navigator.clipboard.readText(); $('#dbxCode').value = t.trim(); } catch(e){ toast('欄を長押しして「ペースト」を押してください'); } },
+  codeLogin: () => finishCode(($('#dbxCode') || {}).value),
   pick: i => { const b = ui.choices[i]; cfg = isOffice(b) ? { base:b, office:true } : { base:b }; jset(K.cfg, cfg); ui.choices = null; if (cfg.office) return toRoute(); loadAll(true); },
   refind: () => { if (!confirm('フォルダを探し直しますか？')) return; cfg = {}; localStorage.removeItem(K.cfg); start(); },
   logout: async () => { if (!confirm('このスマホからログアウトして、スマホに残っている予定などを消しますか？\n（Dropbox のデータは消えません）')) return;
@@ -519,6 +542,21 @@ function render(){
   $('#ttl').textContent = logged ? `セリオ　${meName()}さん` : 'セリオ（施術者用）';
   if (!busy) setSt(logged && data.at ? '更新 ' + new Date(data.at).toLocaleTimeString('ja-JP', { hour:'2-digit', minute:'2-digit' }) : '');
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === ui.tab);
+  if (ui.phase === 'code'){
+    app.innerHTML = `<div class="card"><h2 style="margin:4px 0 8px">Dropbox にログイン（はじめに1回だけ）</h2>
+      <ol style="padding-left:1.3em;margin:0 0 12px;line-height:1.7">
+        <li>下の<b>「① Dropboxを開く」</b>を押し、Dropbox でログインして<b>「許可」</b>を押します。</li>
+        <li><b>コード</b>（英数字の長い文字）が出たら、長押しして<b>「コピー」</b>します。</li>
+        <li>左上の<b>「完了」</b>を押して、この画面に戻ります。</li>
+        <li>下の欄にコードを貼り付けて、<b>「② ログインする」</b>を押します。</li></ol>
+      <a class="btn primary big" style="display:block;text-align:center;text-decoration:none" href="${esc(ui.authUrl || '')}" target="_blank" rel="noopener">① Dropboxを開く</a>
+      <div style="display:flex;gap:6px;margin-top:14px"><input id="dbxCode" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ここにコードを貼り付け" style="flex:1;min-width:0;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:8px">
+        <button class="btn" data-act="pasteCode">📋 貼り付け</button></div>
+      ${ui.msg ? `<div class="banner warn" style="text-align:left;margin-top:10px">${esc(ui.msg)}</div>` : ''}
+      <button class="btn primary big" style="margin-top:10px" data-act="codeLogin">② ログインする</button>
+      <p class="hint" style="margin-top:12px">ホーム画面のアイコンから開いたときは、この方法でログインします。1回ログインすれば、次からは出ません。</p></div>`;
+    return;
+  }
   if (ui.phase === 'login'){
     app.innerHTML = !DBX_APP_KEY && !TEST ? `<div class="center"><h2>準備中です</h2><p class="hint">事務所の設定がまだ終わっていません。</p></div>`
       : `<div class="center"><h2 style="margin-top:10px">セリオ（施術者用）</h2>
@@ -562,7 +600,10 @@ async function start(){
   render();
   try {
     await finishLogin();
-    if (!TEST && !auth().refresh){ ui.phase = 'login'; return render(); }
+    if (!TEST && !auth().refresh){
+      const pk = jget(K.pkce) || {};   // コードでログインの途中（Dropbox を見ている間に画面が読み直された）→ 貼り付ける画面に戻す
+      if (IOS_APP && pk.code && pk.url && Date.now() - (pk.at || 0) < 30 * 60000){ ui.authUrl = pk.url; ui.phase = 'code'; return render(); }
+      ui.phase = 'login'; return render(); }
     if (!cfg.base){
       ui.msg = 'フォルダを探しています…'; render();
       const found = await findFolders();
