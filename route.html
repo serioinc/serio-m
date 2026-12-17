@@ -381,6 +381,21 @@ main{padding:0 10px 80px}
 .m-od{font-weight:700;min-width:6.5em;font-size:16px}
 .m-ow{flex:1;font-size:16px}.m-ow .m-pm{padding-left:0}
 .m-sub{color:#1d4f91;font-size:15px;margin-top:2px}
+.app-head .tabs button{font-size:14px!important}
+.m-now{display:block;width:100%;text-align:left;background:#fff;border:0;border-left:6px solid #bbb;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin:8px 0;padding:10px 12px;color:#222;font-size:16px}
+.m-now.work{border-left-color:#1f9d55}.m-now.move{border-left-color:#e0a100}.m-now.before{border-left-color:#5b8def}.m-now.off{border-left-color:#d64545;background:#fff7f7}.m-now.done,.m-now.none{border-left-color:#ccc;color:#777}
+.m-nh{display:flex;align-items:center;gap:10px}.m-nh b{font-size:18px}
+.m-st{font-size:14px;font-weight:700;border-radius:999px;padding:2px 10px;background:#eee;color:#555}
+.work .m-st{background:#1f9d55;color:#fff}.move .m-st{background:#ffe9a8;color:#7a5600}.before .m-st{background:#e3ecff;color:#2a4f9e}.off .m-st{background:#d64545;color:#fff}
+.m-nm{margin-top:6px;font-size:17px;line-height:1.5}.m-nt{color:#666;font-size:14px;margin-top:2px}.m-nw{color:#a12626;font-size:14px;margin-top:4px;font-weight:700}
+.m-cal{position:relative;overflow:hidden;background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.12);margin-top:10px;cursor:zoom-in}
+.m-calin{transform-origin:0 0}
+.m-zhint{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:13px;color:#1f6f5c;background:rgba(255,255,255,.92);padding:5px}
+#mz{position:fixed;inset:0;z-index:100;background:#333;display:flex;flex-direction:column}
+.mz-bar{display:flex;gap:6px;padding:8px;padding-top:calc(env(safe-area-inset-top) + 8px);background:#1f6f5c}
+.mz-bar button{font-size:15px;padding:7px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.15);color:#fff}
+.mz-area{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
+.mz-in{position:relative;background:#fff}.mz-in .ppage{transform-origin:0 0;position:absolute;left:0;top:0}
 .m-short{padding:4px 0}.m-sr{display:flex;gap:10px;padding:7px 12px;font-size:16px;line-height:1.5;border-top:1px solid #eef1ef}.m-sr:first-child{border-top:0}.m-sr .m-t{font-size:16px;min-width:3em}
 </style>
 </head>
@@ -562,7 +577,7 @@ const DAYS = ['月','火','水','木','金','土','日'];
    施術者用は tools/施術者用を作る.js で作る。事務所のアプリが送った「その人の予定・患者・休みだけ」を読み、見るだけ（書き換えない） */
 const ROLE = 'office';
 const VIEW = true;   // 事務所スタッフ用スマホ：見るだけ（書き込まない）
-const VIEW_TABS = ['therapist', 'day', 'facility', 'offs'];
+const VIEW_TABS = ['now', 'therapist', 'day', 'facility', 'offs'];
 const STAFF = ROLE.startsWith('staff:') ? ROLE.slice(6) : '';
 const STAFF_TABS = ['therapist', 'facility', 'offs', 'settings'];
 const STORE_KEY = STAFF ? 'serio-route-staff-' + STAFF : 'serio-route-v1';
@@ -1171,11 +1186,21 @@ function mViewDay(){
     return `<div class="m-sec"><button class="m-th" data-act="mT2" data-v="${esc(t)}"><b>${esc(t)}</b><span>${n ? n + '件' : '予定なし'}</span><span class="m-go">›</span></button>${mRouteShort(t, d)}</div>`; }).join('');
   return `<div class="m-sticky">${mDayChips(d, false)}</div><h2 class="m-h">${DAYS[d]}曜（${esc(md(ds))}）の全員</h2><div class="m-up" style="background:#eef5f2;color:#335">名前を押すと、その人の1日（時間・患者ごと）が見られます</div>` + body;
 }
+/* 施設：事務所のパソコンで印刷するのと同じ月間カレンダー（本人 2026-12-17「施設カレンダーを、事務所PCで作成し印刷できる状態で見たい。押すと拡大」） */
 function mViewFacility(){
-  const facs = facilityNames(); if (!facs.length) return '<div class="m-empty">予定のある施設がありません</div>';
-  if (!facs.includes(ui.fac)) ui.fac = facs[0];
-  const f = ui.fac, indiv = isIndivFac(f);
-  const sel = `<div class="m-sticky"><select class="m-sel" data-act="mF">${facs.map(n => `<option ${n === f ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+  const keys = calKeys(), all = [...keys.f, ...keys.p]; if (!all.length) return '<div class="m-empty">予定のある施設・個人がありません</div>';
+  if (!all.includes(ui.calKey)) ui.calKey = keys.f.includes('f:' + ui.fac) ? 'f:' + ui.fac : all[0];
+  const cur = monthKey(new Date()); if (![cur, shiftMonth(cur, 1)].includes(ui.mmonth)) ui.mmonth = cur;
+  const pn = k => { const p = P.get(k.slice(2)); return p ? p.name.replace(SEI_MARK, '').trim() : ''; };
+  const sel = `<div class="m-sticky"><select class="m-sel" data-act="mCal"><optgroup label="施設">${keys.f.map(k => `<option value="${esc(k)}" ${k === ui.calKey ? 'selected' : ''}>${esc(k.slice(2))}</option>`).join('')}</optgroup>${keys.p.length ? `<optgroup label="個人">${keys.p.map(k => `<option value="${esc(k)}" ${k === ui.calKey ? 'selected' : ''}>${esc(pn(k))} 様</option>`).join('')}</optgroup>` : ''}</select>
+    <div class="m-chips" style="margin-top:6px">${[cur, shiftMonth(cur, 1)].map(mk => `<button class="${mk === ui.mmonth ? 'on' : ''}" data-act="mM" data-v="${mk}">${+mk.slice(5)}月</button>`).join('')}</div></div>`;
+  const cal = `<div class="m-cal" data-act="mZoom"><div class="m-calin">${calendarPage(ui.calKey, ui.mmonth)}</div><div class="m-zhint">🔍 押すと大きくなります</div></div>`;
+  if (ui.calKey.startsWith('p:')) return sel + cal;
+  ui.fac = ui.calKey.slice(2);
+  return sel + cal + `<h3 class="m-h" style="font-size:17px;margin-top:18px">曜日ごとの一覧</h3>` + mFacList(ui.fac);
+}
+function mFacList(f){
+  const indiv = isIndivFac(f);
   let body = '';
   for (let d = 0; d < 6; d++){
     const vs = visitsOf(v => v.day === d && (P.get(v.patientId) || {}).facility === f && !isInactive(P.get(v.patientId)));
@@ -1184,8 +1209,7 @@ function mViewFacility(){
     body += `<div class="m-sec"><div class="m-dh"><b>${DAYS[d]}曜</b><span>次は ${esc(md(ds))}</span></div>${ths.map(t => mOffsOn(ds, t).length ? `<div class="m-off">🏖 ${esc(t)}さんは${esc(md(ds))}お休み</div>` : '').join('')}
       ${vs.map(v => { const p = P.get(v.patientId); return `<button class="m-p" data-act="mInfo" data-v="${p.id}"><span class="m-pt">${fmt(v.start)}</span><span class="m-pn">${esc(dispName(p))}</span><span class="m-pw">${esc(v.therapist)}</span><span class="m-go">›</span></button>`; }).join('')}</div>`;
   }
-  const n = new Set(S.visits.filter(v => (P.get(v.patientId) || {}).facility === f).map(v => v.patientId)).size;
-  return sel + `<h2 class="m-h">${esc(f)}${indiv ? '' : `　<small>${n}人</small>`}</h2>` + (body || '<div class="m-empty">この施設の予定はありません</div>');
+  return body || '<div class="m-empty">この施設の予定はありません</div>';
 }
 function mViewOffs(){
   const today = todayStr(), list = S.offs.filter(o => (o.to || o.from) >= today || (o.sub && o.sub >= today)).sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
@@ -1193,9 +1217,56 @@ function mViewOffs(){
     <div class="m-ow"><b>${esc(o.therapist ? o.therapist + 'さん' : '医院の休業')}</b>${o.therapist ? '' : '　' + esc(o.note || '')}${offWho(o) ? `<div class="m-pm">${esc(offWho(o))}</div>` : ''}${o.sub ? `<div class="m-sub">🔁 振替 ${esc(md(o.sub))}${hasSubT(o) ? ' ' + fmt(+o.subStart) + '〜' : ''}</div>` : ''}${o.therapist && o.note ? `<div class="m-pm">${esc(o.note)}</div>` : ''}</div></div>`).join('');
   return `<h2 class="m-h">これからの休み・振替</h2>` + (rows || '<div class="m-empty">これからの休みはありません</div>');
 }
+/* 今：開いた時刻に、だれが・どこで・誰を施術しているか（本人 2026-12-17「水曜の15時に開くと、まずその時間にどの施術者が誰を施術してるかが分かるように」） */
+const mNow = () => window.M_NOW ? new Date(window.M_NOW) : new Date();
+function mViewNow(){
+  const now = mNow(), d = wd(now), mins = now.getHours() * 60 + now.getMinutes(), ds = dstr(now);
+  const head = `<h2 class="m-h">${esc(md(ds))} ${fmt(mins)} 現在</h2>`;
+  if (d > 5) return head + '<div class="m-empty">日曜日は予定がありません</div>';
+  const cards = therapistNames().map(t => {
+    const vs = visitsOf(v => v.therapist === t && v.day === d).filter(v => { const p = P.get(v.patientId); return p && !isInactive(p); });
+    const offs = mOffsOn(ds, t), allOff = offs.find(o => !o.part && !(o.pids && o.pids.length));
+    const cur = vs.filter(v => v.start <= mins && mins < v.end), next = vs.find(v => v.start > mins), prev = [...vs].reverse().find(v => v.end <= mins);
+    const pl = v => { const p = P.get(v.patientId); const c = facColor(p.facility); return `<span class="m-f" style="background:${c.bg};color:${c.ink}">${esc(p.facility)}</span>`; };
+    const nm = v => esc(dispName(P.get(v.patientId)));
+    let st, cls, main = '', sub = '';
+    if (allOff){ st = 'お休み'; cls = 'off'; main = `<div class="m-nm">🏖 今日はお休み${allOff.therapist ? '' : '（医院の休業）'}</div>`; }
+    else if (!vs.length){ st = '予定なし'; cls = 'none'; }
+    else if (cur.length){ st = '施術中'; cls = 'work';
+      main = `<div class="m-nm">${pl(cur[0])} <b>${cur.map(nm).join('、')}</b></div><div class="m-nt">${fmt(cur[0].start)}–${fmt(cur[cur.length - 1].end)}</div>`;
+      if (next) sub = `次：${fmt(next.start)} ${nm(next)}${P.get(next.patientId).facility !== P.get(cur[0].patientId).facility ? '（' + esc(P.get(next.patientId).facility) + '）' : ''}`; }
+    else if (next && prev){ st = '移動・空き'; cls = 'move'; main = `<div class="m-nm">次は ${fmt(next.start)}　${pl(next)} <b>${nm(next)}</b></div><div class="m-nt">あと${next.start - mins}分</div>`; }
+    else if (next){ st = '開始前'; cls = 'before'; main = `<div class="m-nm">最初は ${fmt(next.start)}　${pl(next)} <b>${nm(next)}</b></div>`; }
+    else { st = '今日は終了'; cls = 'done'; main = `<div class="m-nt">最後：${fmt(prev.end)}まで（${esc(P.get(prev.patientId).facility)}）</div>`; }
+    const part = offs.filter(o => o !== allOff).map(o => `<div class="m-nw">🏖 ${o.pids && o.pids.length ? esc(offWho(o)) + 'お休み' : esc(o.part || '') + 'お休み'}</div>`).join('') + mSubsOn(ds, t).map(o => `<div class="m-nw">🔁 今日は振替の日（${esc(md(o.from))}の分）</div>`).join('');
+    return `<button class="m-now ${cls}" data-act="mT3" data-v="${esc(t)}"><div class="m-nh"><b>${esc(t)}</b><span class="m-st">${st}</span><span class="m-go">›</span></div>${main}${sub ? `<div class="m-nt">${sub}</div>` : ''}${part}</button>`;
+  }).join('');
+  return head + '<div class="m-up" style="background:#eef5f2;color:#335">ルート表の予定から出しています（その場での変更は入っていません）。1分ごとに新しくなります。</div>' + cards;
+}
+// 押すと拡大（カレンダー）
+function mZoomOpen(){
+  const pg = document.querySelector('#main .m-calin .ppage'); if (!pg) return;
+  const W = pg.offsetWidth, H = pg.offsetHeight; let s = Math.max(innerWidth / W * 2.2, .5);
+  const z = document.createElement('div'); z.id = 'mz';
+  z.innerHTML = `<div class="mz-bar"><button data-z="-">－ 小さく</button><button data-z="+">＋ 大きく</button><span style="flex:1"></span><button data-z="x">✕ 閉じる</button></div><div class="mz-area"><div class="mz-in"></div></div>`;
+  const inn = z.querySelector('.mz-in'); inn.appendChild(pg.cloneNode(true));
+  const set = () => { inn.style.width = W * s + 'px'; inn.style.height = H * s + 'px'; inn.firstChild.style.transform = `scale(${s})`; };
+  z.addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (!b) return; if (b.dataset.z === 'x') return z.remove();
+    const a = z.querySelector('.mz-area'), cx = (a.scrollLeft + a.clientWidth / 2) / (W * s), cy = (a.scrollTop + a.clientHeight / 2) / (H * s);
+    s = Math.min(6, Math.max(innerWidth / W, s * (b.dataset.z === '+' ? 1.4 : 1 / 1.4))); set(); a.scrollLeft = cx * W * s - a.clientWidth / 2; a.scrollTop = cy * H * s - a.clientHeight / 2; });
+  document.body.appendChild(z); set();
+}
+// 描いたあと：カレンダーの文字を収め、スマホの幅に合わせて縮める
+function mAfter(m){
+  const w = m.querySelector('.m-cal'); if (!w) return;
+  fitCalCells(m);
+  const pg = w.querySelector('.ppage'), inn = w.querySelector('.m-calin'), s = w.clientWidth / pg.offsetWidth;
+  inn.style.transform = `scale(${s})`; inn.style.height = '0'; w.style.height = pg.offsetHeight * s + 30 + 'px';
+}
+setInterval(() => { if (typeof VIEW !== 'undefined' && VIEW && ui.tab === 'now' && !document.getElementById('mz') && !(typeof dlg !== 'undefined' && dlg.open) && !document.hidden) render(); }, 60000);
 function mView(){
   if (!S.visits.length) return Sync.state === 'err' ? '' : '<div class="m-empty">ルート表を読んでいます…</div>';
-  return { therapist:mViewTherapist, day:mViewDay, facility:mViewFacility, offs:mViewOffs }[ui.tab]();
+  return { now:mViewNow, therapist:mViewTherapist, day:mViewDay, facility:mViewFacility, offs:mViewOffs }[ui.tab]();
 }
 function viewPrune(){
   document.querySelectorAll('#main [data-act^="print"],#main [data-act="newOff"],#main [data-act="offImport"],#main [data-act="calFix"],#main [data-act="calUnfix"],#main [data-act="calDay"],#main [data-act="editOff"],#main [data-act="newPatient"]').forEach(x => x.remove());
@@ -1400,7 +1471,7 @@ function render(){
   renderBanner();
   try { HUB && HUB.at && HUB.at('route', ui.tab); } catch(e){}   // 統合画面の上のメニューに、今の画面を知らせる
   const m = $('#main');
-  if (VIEW){ m.innerHTML = mView(); saveUi(); return; }   // スマホ専用の画面
+  if (VIEW){ m.innerHTML = mView(); mAfter(m); saveUi(); return; }   // スマホ専用の画面
   if (ui.tab === 'therapist') m.innerHTML = viewTherapist(issues);
   else if (ui.tab === 'day') m.innerHTML = viewDay(issues);
   else if (ui.tab === 'facility'){ m.innerHTML = STAFF ? viewStaffCal() : viewFacility(); fitCalCells(m); }
@@ -2490,7 +2561,10 @@ document.addEventListener('click', e => {
   if (el && el.tagName !== 'SELECT' && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA'){
     const a = el.dataset.act, v = el.dataset.v;
     if (STAFF && !['sCalM','sCalK','sCalPrint','pickT','sDay','printOne','offMonth','openVisit','openPatient','syncChoose','syncResume','syncStop','goSettings'].includes(a)) return;
-    if (VIEW && !['pickT','pickD','pickF','facMode','pickCal','offMonth','openVisit','openPatient','mLogout','mT','mT2','mD','mInfo'].includes(a)) return;
+    if (VIEW && !['pickT','pickD','pickF','facMode','pickCal','offMonth','openVisit','openPatient','mLogout','mT','mT2','mT3','mD','mM','mZoom','mInfo'].includes(a)) return;
+    if (a === 'mT3'){ ui.therapist = v; ui.tab = 'therapist'; ui.mday = wd(mNow()) > 5 ? 0 : wd(mNow()); render(); window.scrollTo(0, 0); return; }
+    if (a === 'mM'){ ui.mmonth = v; render(); return; }
+    if (a === 'mZoom') return mZoomOpen();
     if (a === 'mLogout') return window.DBXFS && window.DBXFS.logout();
     if (a === 'mT' || a === 'mT2'){ ui.therapist = v; if (a === 'mT2') ui.tab = 'therapist'; render(); window.scrollTo(0, 0); return; }
     if (a === 'mD'){ ui.mday = v === 'all' ? 'all' : +v; render(); window.scrollTo(0, 0); return; }
@@ -2564,8 +2638,9 @@ document.addEventListener('click', e => {
 
 document.addEventListener('change', e => {
   const el = e.target, a = el.dataset.act; if (!a) return;
-  if ((STAFF || VIEW) && !['rowh','slotw','orient','month','mF'].includes(a)) return;
+  if ((STAFF || VIEW) && !['rowh','slotw','orient','month','mF','mCal'].includes(a)) return;
   if (a === 'mF'){ ui.fac = el.value; render(); window.scrollTo(0, 0); return; }
+  if (a === 'mCal'){ ui.calKey = el.value; render(); window.scrollTo(0, 0); return; }
   if (a === 'rowh'){ ui.rowh = +el.value; render(); }
   else if (a === 'slotw'){ ui.slotw = +el.value; render(); }
   else if (a === 'orient'){ ui.orient = el.value; render(); }
@@ -2718,7 +2793,8 @@ if (VIEW){
   document.title = 'セリオ ルート表（事務所・見るだけ）'; $('.brand').textContent = 'セリオ ルート表（見るだけ）';
   document.querySelectorAll('#tabs button').forEach(b => { if (!VIEW_TABS.includes(b.dataset.tab)) b.style.display = 'none'; });
   $('#undoBtn').style.display = 'none';
-  const TL = { therapist:'👤 施術者', day:'📅 曜日', facility:'🏠 施設', offs:'🏖 休み' }; for (const k in TL) $('#tabs [data-tab="' + k + '"]').textContent = TL[k];
+  const nb = document.createElement('button'); nb.dataset.tab = 'now'; $('#tabs').prepend(nb); ui.tab = 'now';   // 開いたら、まず「今」
+  const TL = { now:'🕒 今', therapist:'👤 施術者', day:'📅 曜日', facility:'🗓 施設', offs:'🏖 休み' }; for (const k in TL) $('#tabs [data-tab="' + k + '"]').textContent = TL[k];
   $('.brand').textContent = 'セリオ ルート表';
   const hd = $('.app-head'); if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--mh', hd.offsetHeight + 'px')).observe(hd);
   if (!localStorage.getItem(STORE_KEY + '-ui')) ui.orient = 'v';   // はじめは「縦（時間が縦）」（スマホでは名前が読みやすい）
