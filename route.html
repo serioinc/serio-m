@@ -1194,9 +1194,11 @@ function mViewFacility(){
   if (!all.includes(ui.calKey)) ui.calKey = keys.f.includes('f:' + ui.fac) ? 'f:' + ui.fac : all[0];
   const cur = monthKey(new Date()); if (![cur, shiftMonth(cur, 1)].includes(ui.mmonth)) ui.mmonth = cur;
   const pn = k => { const p = P.get(k.slice(2)); return p ? p.name.replace(SEI_MARK, '').trim() : ''; };
-  const sel = `<div class="m-sticky"><select class="m-sel" data-act="mCal"><optgroup label="施設">${keys.f.map(k => `<option value="${esc(k)}" ${k === ui.calKey ? 'selected' : ''}>${esc(k.slice(2))}</option>`).join('')}</optgroup>${keys.p.length ? `<optgroup label="個人">${keys.p.map(k => `<option value="${esc(k)}" ${k === ui.calKey ? 'selected' : ''}>${esc(pn(k))} 様</option>`).join('')}</optgroup>` : ''}</select>
+  const sel = `<div class="m-sticky"><select class="m-sel" data-act="mCal"><optgroup label="施設（週間の予定表）">${keys.f.map(k => `<option value="${esc(k)}" ${k === ui.calKey ? 'selected' : ''}>${esc(k.slice(2))}</option>`).join('')}</optgroup>${keys.p.length ? `<optgroup label="個人（月間カレンダー）">${keys.p.map(k => `<option value="${esc(k)}" ${k === ui.calKey ? 'selected' : ''}>${esc(pn(k))} 様</option>`).join('')}</optgroup>` : ''}</select>
     <div class="m-chips" style="margin-top:6px">${[cur, shiftMonth(cur, 1)].map(mk => `<button class="${mk === ui.mmonth ? 'on' : ''}" data-act="mM" data-v="${mk}">${+mk.slice(5)}月</button>`).join('')}</div></div>`;
-  const cal = `<div class="m-cal" data-act="mZoom"><div class="m-calin">${calendarPage(ui.calKey, ui.mmonth)}</div><div class="m-zhint">🔍 押すと大きくなります</div></div>`;
+  // 施設は週間（施設にお渡しする「施術予定表」と同じ形）、個人は月間カレンダー（本人 2026-12-17「施設予定は月間ではなく週間、個人は月間」）
+  const page = ui.calKey.startsWith('f:') ? facilityPage(ui.calKey.slice(2), ui.mmonth) : calendarPage(ui.calKey, ui.mmonth);
+  const cal = `<div class="m-cal" data-act="mZoom"><div class="m-calin">${page}</div><div class="m-zhint">🔍 押すと大きくなります</div></div>`;
   if (ui.calKey.startsWith('p:')) return sel + cal;
   ui.fac = ui.calKey.slice(2);
   return sel + cal + `<h3 class="m-h" style="font-size:17px;margin-top:18px">曜日ごとの一覧</h3>` + mFacList(ui.fac);
@@ -1258,10 +1260,20 @@ function mZoomOpen(){
     s = Math.min(6, Math.max(innerWidth / W, s * (b.dataset.z === '+' ? 1.4 : 1 / 1.4))); set(); a.scrollLeft = cx * W * s - a.clientWidth / 2; a.scrollTop = cy * H * s - a.clientHeight / 2; });
   document.body.appendChild(z); set();
 }
+// 施設の予定表：1枚に収まる文字の大きさを探す（事務所の印刷 doPrint と同じやり方）
+function mFitFac(pg){
+  const inner = pg.firstElementChild; let fs = 16;
+  pg.style.fontSize = fs + 'pt';
+  const cells = [...pg.querySelectorAll('table.xs .xs-day th, table.xs .xs-t th, table.xs .xs-n td')];
+  while (fs > 5 && (inner.offsetHeight > pg.clientHeight || inner.scrollWidth > pg.clientWidth + 1 || cells.some(e => e.scrollWidth > e.clientWidth + 1))){ fs -= .25; pg.style.fontSize = fs + 'pt'; }
+  const tm = pg.querySelector('table.xs .xs-tm');
+  if (tm){ let k = 1; tm.style.fontSize = ''; while (k > .55 && [...tm.children].some(e => e.scrollWidth > e.clientWidth + 1)){ k -= .03; tm.style.fontSize = k + 'em'; } }
+}
 // 描いたあと：カレンダーの文字を収め、スマホの幅に合わせて縮める
 function mAfter(m){
   const w = m.querySelector('.m-cal'); if (!w) return;
   fitCalCells(m);
+  const fp = w.querySelector('.fpage'); if (fp) mFitFac(fp);
   const pg = w.querySelector('.ppage'), inn = w.querySelector('.m-calin'), s = w.clientWidth / pg.offsetWidth;
   inn.style.transform = `scale(${s})`; inn.style.height = '0'; w.style.height = pg.offsetHeight * s + 30 + 'px';
 }
@@ -2129,7 +2141,8 @@ function facilityTableHTML(runs, fac){
   const yobi = new Map();                                             // 呼び名（名字）。同じ表に同じ呼び名の人が2人以上いればフルネームにする
   for (const r of runs) for (const p of r.pts) yobi.set(p.id, (p.yobi || '').trim() || handoutName(p));
   const fulls = {}; for (const r of runs) for (const p of r.pts) (fulls[yobi.get(p.id)] ||= new Set()).add(handoutName(p));
-  for (const r of runs) for (const p of r.pts) if (fulls[yobi.get(p.id)].size > 1) yobi.set(p.id, handoutName(p));   // 別の人と同じ呼び名
+  const dupYobi = new Set(Object.keys(fulls).filter(k => fulls[k].size > 1));   // 先に決める（週2回以上の人は2回目に呼び名がフルネームに変わっているため）
+  for (const r of runs) for (const p of r.pts) if (dupYobi.has(yobi.get(p.id))) yobi.set(p.id, handoutName(p));   // 別の人と同じ呼び名
   const flat = cols.flat(), nRows = Math.max(2, Math.max(...flat.map(r => r.names.length)) + 1);
   const edge = (c, i) => i === 0 ? ' dl' : '';                     // 曜日の区切りは太線
   let h = `<table class="xs"><colgroup>${flat.map(() => '<col>').join('')}</colgroup>
