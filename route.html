@@ -1167,12 +1167,26 @@ function mRoute(t, d, withHead){
   });
   return h;
 }
+// 週間ルート表は名字で出す（本人 2026-12-18「フルネームだと長いので苗字だけでもいい」）
+//   名字＝「予定表での呼び名」（施設の予定表と同じ）。呼び名がない人・同じ表に同じ呼び名が2人以上いる人はフルネーム
+function mSheetPage(t){
+  const ids = [...new Set(visitsOf(v => v.therapist === t).map(v => v.patientId))].filter(id => P.get(id));
+  const yb = new Map(ids.map(id => { const p = P.get(id); return [id, (p.yobi || '').trim() || handoutName(p)]; }));
+  const cnt = {}; for (const [id, y] of yb) (cnt[y] ||= new Set()).add(handoutName(P.get(id)));
+  const saved = ids.map(id => [id, P.get(id)]);
+  try {
+    for (const [id, p] of saved){ const y = yb.get(id); P.set(id, { ...p, name:cnt[y].size > 1 ? p.name : y + (SEI_MARK.test(p.name) ? '(生)' : '') }); }
+    return therapistPage(t);
+  } finally { for (const [id, p] of saved) P.set(id, p); }
+}
 function mViewTherapist(){
   const names = therapistNames(); if (!names.length) return '<div class="m-empty">まだ予定が届いていません</div>';
   const t = ui.therapist, d = ui.mday ?? mToday();
-  const head = `<div class="m-sticky"><div class="m-chips m-ths">${names.map(n => `<button class="${n === t ? 'on' : ''}" data-act="mT" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>${mDayChips(d, true)}</div>`;
+  const head = `<div class="m-sticky"><div class="m-chips m-ths">${names.map(n => `<button class="${n === t ? 'on' : ''}" data-act="mT" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>${mDayChips(d, true)}<div class="m-chips" style="margin-top:6px"><button class="${d === 'sheet' ? 'on' : ''}" data-act="mD" data-v="sheet">📋 週間ルート表（印刷と同じ形）</button></div></div>`;
   const today = todayStr(), up = S.offs.filter(o => (o.therapist === t || !o.therapist) && (o.to || o.from) >= today).sort((a, b) => a.from < b.from ? -1 : 1).slice(0, 4);
   const upH = up.length ? `<div class="m-up">これからの休み：${up.map(o => esc(offLabel(o))).join('、')}</div>` : '';
+  // 📋 ルート表：事務所で印刷する「週間訪問ルート表」（Excel のルート表の置き換え）と同じ形（本人 2026-12-18）
+  if (d === 'sheet') return head + `<h2 class="m-h">${esc(t)}さん　週間ルート表</h2>` + upH + `<div class="m-cal" data-act="mZoom"><div class="m-calin">${mSheetPage(t)}</div><div class="m-zhint">🔍 押すと大きくなります（横にするとさらに見やすくなります）</div></div>`;
   const body = d === 'all' ? [0, 1, 2, 3, 4, 5].map(i => `<div class="m-sec">${mRoute(t, i, true)}</div>`).join('') : `<div class="m-sec">${mRoute(t, d, false)}</div>`;
   return head + `<h2 class="m-h">${esc(t)}さん${d === 'all' ? '　1週間' : `　${DAYS[d]}曜`}</h2>` + upH + body;
 }
@@ -1183,7 +1197,7 @@ function mRouteShort(t, d){
     return `<div class="m-sr"><span class="m-t">${fmt(r.start)}</span><span><span class="m-f" style="background:${c.bg};color:${c.ink}">${esc(r.fac)}</span> ${r.ps.map(esc).join('、')}</span></div>`; }).join('')}</div>` : '');
 }
 function mViewDay(){
-  const d = ui.mday === 'all' || ui.mday == null ? mToday() : ui.mday, ds = mDateOf(d);
+  const d = ui.mday === 'all' || ui.mday === 'sheet' || ui.mday == null ? mToday() : ui.mday, ds = mDateOf(d);
   const body = therapistNames().map(t => { const n = S.visits.filter(v => v.therapist === t && v.day === d).length;
     return `<div class="m-sec"><button class="m-th" data-act="mT2" data-v="${esc(t)}"><b>${esc(t)}</b><span>${n ? n + '件' : '予定なし'}</span><span class="m-go">›</span></button>${mRouteShort(t, d)}</div>`; }).join('');
   return `<div class="m-sticky">${mDayChips(d, false)}</div><h2 class="m-h">${DAYS[d]}曜（${esc(md(ds))}）の全員</h2><div class="m-up" style="background:#eef5f2;color:#335">名前を押すと、その人の1日（時間・患者ごと）が見られます</div>` + body;
@@ -2641,7 +2655,7 @@ document.addEventListener('click', e => {
     if (a === 'mZoom') return mZoomOpen();
     if (a === 'mLogout') return window.DBXFS && window.DBXFS.logout();
     if (a === 'mT' || a === 'mT2'){ ui.therapist = v; if (a === 'mT2') ui.tab = 'therapist'; render(); window.scrollTo(0, 0); return; }
-    if (a === 'mD'){ ui.mday = v === 'all' ? 'all' : +v; render(); window.scrollTo(0, 0); return; }
+    if (a === 'mD'){ ui.mday = v === 'all' || v === 'sheet' ? v : +v; render(); window.scrollTo(0, 0); return; }
     if (a === 'mInfo') return staffInfo(v);
     if (a === 'sDay'){ ui.sday = +v; render(); return; }
     if (a === 'pickT'){ ui.therapist = v; render(); }
