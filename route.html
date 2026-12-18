@@ -1514,7 +1514,7 @@ function renderBanner(){
     b.innerHTML = `<div class="banner">📨 このPCは、まだ「施術者に送る」の設定をしていません。このPCで予定を変えたときも施術者に届くように、1回だけ設定してください。
       <button class="primary" data-act="goSettings">設定を開く</button> <button data-act="distLater">このPCでは使わない</button></div>`; return;
   }
-  if (STAFF){ b.innerHTML = Sync.state === 'off' ? '<div class="banner">事務所から届く予定を見るには、はじめに1回だけ「設定」でフォルダを選んでください。<button class="primary" data-act="goSettings">設定を開く</button></div>' : ''; return; }
+  if (STAFF){ b.innerHTML = Sync.state === 'off' && Sync.resumed ? '<div class="banner">事務所から届く予定を見るには、はじめに1回だけ「設定」でフォルダを選んでください。<button class="primary" data-act="goSettings">設定を開く</button></div>' : ''; return; }
   if (Sync.state === 'on' || (last && days < BACKUP_WARN_DAYS)) { b.innerHTML=''; return; }
   b.innerHTML = `<div class="banner">💻 データと自動バックアップは、このPCのブラウザの中だけに保存されています。
     Dropboxの共有フォルダを設定すると、Dropboxにも保存されるので安心です。
@@ -2887,7 +2887,7 @@ if (VIEW){
 S = load();
 if (!localStorage.getItem(STORE_KEY)) persist();
 render();
-Sync.resume(false).then(() => { renderBanner(); if (ui.tab === 'settings') render(); AutoBk.daily(); });
+Sync.resume(false).catch(e => console.error(e)).then(() => { Sync.resumed = true; renderBanner(); if (ui.tab === 'settings') render(); AutoBk.daily(); });
 Dist.resume(false).then(() => { renderBanner(); if (ui.tab === 'settings') render(); });
 setInterval(() => AutoBk.daily(), 10 * 60 * 1000);      // 日付が変わったときのため
 document.addEventListener('visibilitychange', () => { if (!document.hidden) Sync.check(); });

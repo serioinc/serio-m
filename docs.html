@@ -890,7 +890,7 @@ const SyncMove = {
 };
 SyncMove.bad = d => roleMismatch(d.meta || {});
 const Sync = {
-  dir:null, state:'off', ver:0, synced:0, busy:false, lastMod:0, lastSync:0, err:'', pendingRender:false, timer:null, poll:null,
+  dir:null, state:'wait', ver:0, synced:0, busy:false, lastMod:0, lastSync:0, err:'', pendingRender:false, timer:null, poll:null,
   db(mode, fn){ return new Promise((res, rej) => {
     const r = indexedDB.open(IDB_NAME, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
@@ -918,6 +918,9 @@ const Sync = {
     if (fm.root) try { HUB && HUB.shareRoot && HUB.shareRoot(fm.root, 'docs'); } catch(e){}
   },
   async resume(withClick){
+    try { return await this.resume1(withClick); } catch(e){ console.error(e); if (this.state === 'wait'){ this.state = 'off'; this.ui(); render(); } }
+  },
+  async resume1(withClick){
     const dir = await this.loadHandle(); if (!dir) { this.state = 'off'; return this.ui(); }
     this.dir = dir;
     let p = await dir.queryPermission({ mode:'readwrite' });
@@ -996,7 +999,7 @@ const Sync = {
     const b = $('#syncState'); if (!b) return;
     const st = !STAFF && Staff.state === 'ask' && this.state !== 'err' ? 'ask' : this.state;   // 施術者フォルダの再接続が要るときも知らせる
     const t = this.lastSync ? new Date(this.lastSync).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '';
-    const m = { off:['💻 このPCのみ','local','クリックで共有の設定を開きます'],
+    const m = { off:['💻 このPCのみ','local','クリックで共有の設定を開きます'], wait:['⏳ つないでいます','local','共有フォルダにつないでいます'],
                 ask:['⚠ 共有に再接続','warn','画面のどこかを1回クリックすると、Dropbox のフォルダにつながります'],
                 on: [`🔗 共有中 ${t}`,'on','Dropboxの共有フォルダと同期しています'],
                 err:['⚠ 共有エラー','warn', this.err] }[st];
@@ -2256,6 +2259,7 @@ function viewCal(){
 }
 function connectNote(){
   if (Sync.state === 'on') return '';
+  if (Sync.state === 'wait') return '<div class="hint" style="margin:6px 0 10px">⏳ 事務所のデータにつないでいます…</div>';
   if (Sync.state === 'ask') return '<div class="s-note">🔌 画面のどこかを1回クリックして、Chrome の確認で<b>「許可」</b>を押してください。<br>事務所とつながり、書いた日報などが事務所に届くようになります。</div>';
   return `<div class="s-note">🔌 <b>はじめに1回だけ</b>：下のボタンを押し、Dropbox の「（セリオ）⇔…${esc(STAFF)}」の中の<b>「${STAFF_SUB}」</b>フォルダを選んでください。Chrome に聞かれたら「毎回許可する」を押します。
     <div style="margin-top:10px"><button class="primary big" data-act="syncChoose">📁 フォルダを選ぶ</button></div></div>`;
@@ -3387,7 +3391,7 @@ function viewSettings(){
   const st = Sync.state, C = S.clinic;
   const box = st === 'on' ? `<div class="sync-box on">🔗 共有中：「${esc(Sync.dir && Sync.dir.name)}」フォルダの ${DATA_FILE} と同期しています</div>`
     : st === 'ask' ? `<div class="sync-box warn">⚠ 共有フォルダへの接続の許可が必要です <button data-act="syncResume">再接続する</button><div class="hint">画面のどこかを1回クリックしても、まとめてつながります</div></div>`
-    : st === 'err' ? `<div class="sync-box warn">⚠ 共有エラー：${esc(Sync.err)}</div>` : `<div class="sync-box off">💻 このPCの中だけに保存しています</div>`;
+    : st === 'err' ? `<div class="sync-box warn">⚠ 共有エラー：${esc(Sync.err)}</div>` : st === 'wait' ? `<div class="sync-box off">⏳ 共有フォルダにつないでいます…</div>` : `<div class="sync-box off">💻 このPCの中だけに保存しています</div>`;
   return `<div class="grid2"><div>
   <div class="card"><h3>複数のPCで共有（Dropbox）</h3>${box}
     <div class="toolbar">${st === 'off' ? '<button class="primary" data-act="syncChoose">共有フォルダを選ぶ</button>' : '<button data-act="syncChoose">フォルダを選び直す</button> <button class="danger" data-act="syncStop">共有をやめる</button>'}</div>
