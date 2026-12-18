@@ -1060,7 +1060,7 @@ const Staff = {
   async run(){
     if (this.state !== 'on' || this.busy) return;
     this.busy = true;
-    try { for (const f of this.list) if (f.sub) await this.syncOne(f); this.err = ''; this.lastRun = Date.now(); }
+    try { for (const f of this.list) if (f.sub) await this.syncOne(f); this.err = ''; this.lastRun = Date.now(); douiCopyAll(); }
     catch(e){ console.error(e); this.err = e.message || String(e); if (e.name === 'NotAllowedError' || e.name === 'SecurityError') this.state = 'ask'; }
     finally { this.busy = false; if (ui.tab === 'settings' && !dlg.open) Sync.refresh(); }
   },
@@ -1823,7 +1823,7 @@ function render(){
   $('#ptBadge').textContent = STAFF || !Route.data ? '' : (routeDiffs().count || '');
   $('#cnBadge').textContent = cnCount() || '';
   if (STAFF && !SIMPLE_TABS.includes(ui.tab)) ui.tab = 'home';
-  const v = STAFF ? { home:viewHome, maru:viewMaru, nippo:viewNippoSimple, doctor:viewDoctorSimple, pay:viewPayStaff, jc:viewJc, mon:viewMon, offreq:viewOffReq, cal:viewCal, settings:viewSettings }[ui.tab]
+  const v = STAFF ? { home:viewHome, maru:viewMaru, nippo:viewNippoSimple, doctor:viewDoctorSimple, consent:viewConsent, pay:viewPayStaff, jc:viewJc, mon:viewMon, offreq:viewOffReq, cal:viewCal, settings:viewSettings }[ui.tab]
     : { home:viewOfficeHome, maru:viewMaru, nippo:viewNippo, doctor:viewDoctor, consent:viewConsent, patients:viewPatients, pay:viewPay, jc:viewJc, mon:viewMon, settings:viewSettings }[ui.tab] || viewOfficeHome;
   const sl = $('.mxwrap') ? $('.mxwrap').scrollLeft : 0;   // 〇×表の横スクロールの位置を保つ
   $('#hmBadge').textContent = STAFF ? '' : (homeNoticeN() || '');
@@ -1839,7 +1839,7 @@ function render(){
 /* ---------- 施術者用：かんたん画面 ----------
    施術者はパソコンに詳しくない人が多いので、ホームに「やること」を大きなボタンで出し、
    各画面も「名前・できているか・ボタン1つ」だけにする（事務所用の機能は出さない） */
-const SIMPLE_TABS = ['home', 'maru', 'nippo', 'doctor', 'pay', 'jc', 'mon', 'offreq', 'cal', 'settings'];
+const SIMPLE_TABS = ['home', 'maru', 'nippo', 'doctor', 'consent', 'pay', 'jc', 'mon', 'offreq', 'cal', 'settings'];
 /* ---- 休みの連絡：施術者が休む日・振替（あり／なし・いつ）を送る → 事務所に届き、ルート表の休みに入れる ---- */
 const wdS = x => x ? `${mdS(x)}(${'日月火水木金土'[new Date(x + 'T00:00').getDay()]})` : '';
 const offWhoS = r => r.who === 'some' && r.pnames && r.pnames.length ? (r.kind === 'each' ? r.pnames.length + '人だけ休み' : esc(r.pnames.join('・')) + '様だけ') : '';   // 人ごとの振替のときは、名前は振替の所に出る
@@ -2502,11 +2502,88 @@ function consentViewSwitch(){
   const n = photoChecks().filter(g => g.need).length;
   return `<div class="toolbar" style="margin-bottom:10px"><div class="seg">
     <button class="${ui.cview !== 'photo' ? 'on' : ''}" data-act="cView" data-v="list">同意日ごとの一覧</button>
-    <button class="${ui.cview === 'photo' ? 'on' : ''}" data-act="cView" data-v="photo">📷 届いた同意書（写真）のチェック${n ? ` <span class="badge">${n}</span>` : ''}</button></div></div>`;
+    <button class="${ui.cview === 'photo' ? 'on' : ''}" data-act="cView" data-v="photo">📷 届いた同意書（写真）のチェック${n ? ` <span class="badge">${n}</span>` : ''}</button>
+    <button class="${ui.cview === 'pics' ? 'on' : ''}" data-act="cView" data-v="pics">🖼 同意書を見る</button></div></div>`;
+}
+/* ---------- 同意書の写真を見る（本人 2026-12-18「PCでも見られるように」）
+   事務所：書類作成\同意書画像\<4十川>\<施設　氏名>\R8.12.1同意書.jpg（HEIC は scan.js で変換済み。JPEG の写真はこのアプリが ◆利用者情報 から写す）
+   施術者：自分の「■セリオアプリ\システム用（さわらない）\書類作成\同意書画像\<施設　氏名>\…」（事務所のアプリが配る）。元の写真は動かさない ---------- */
+const DOUI_IMG = '同意書画像', DOUI_INFO = /^◆利用者情報/;
+const douiDateOf = n => { const m = /R(\d+)\.(\d+)\.(\d+)/.exec(n); return m ? (2018 + +m[1]) * 10000 + +m[2] * 100 + +m[3] : 0; };
+const douiLabelOf = n => { const m = /R(\d+)\.(\d+)\.(\d+)/.exec(n); return m ? `R${m[1]}.${m[2]}.${m[3]}` : n.replace(/\.[^.]+$/, ''); };
+const douiParts = d => d.replace(/[（(][^）)]*[)）]/g, '').replace(/^[□■◇◆☆★※\s　]+/, '').trim().split(/[\s　]+/);
+const douiIsImg = n => /同意書/.test(n) && /\.(jpe?g|png)$/i.test(n);
+async function douiEntries(h){ const out = []; try { for await (const [n, x] of h.entries()) out.push([n, x]); } catch(e){} return out; }
+// この患者さんの写真のフォルダ（名前で探す。同じ名前が2人いれば施設で選ぶ）
+async function douiPatientDirs(p){
+  if (!Sync.dir) return [];
+  let base; try { base = await Sync.dir.getDirectoryHandle(DOUI_IMG); } catch(e){ return []; }
+  const tops = STAFF ? [base] : (await douiEntries(base)).filter(([, x]) => x.kind === 'directory').map(([, x]) => x);
+  const k = nmKey(p.name), hits = [];
+  for (const t of tops) for (const [n, x] of await douiEntries(t)){ if (x.kind !== 'directory') continue; const ps = douiParts(n); if (nmKey(ps[ps.length - 1]) === k || nmKey(ps.join('')).endsWith(k)) hits.push({ name:n, dir:x, fac:ps.length > 1 ? ps.slice(0, -1).join('') : '' }); }
+  const ff = hits.filter(h => h.fac && sp(p.facility).includes(h.fac.slice(0, 3)));
+  return ff.length ? ff : hits;
+}
+async function douiOpenFor(id){
+  const p = S.patients.find(x => x.id === id); if (!p) return;
+  openDialog(`${esc(p.name)} 様　同意書`, '<div id="dv_box" style="width:min(900px,90vw);min-height:200px">同意書を探しています…</div>', '<span class="spacer"></span><button data-close>閉じる</button>');
+  const box = () => document.getElementById('dv_box');
+  const files = [];
+  for (const d of await douiPatientDirs(p)) for (const [n, h] of await douiEntries(d.dir)) if (h.kind === 'file' && douiIsImg(n)) files.push({ name:n, h });
+  files.sort((a, b) => douiDateOf(b.name) - douiDateOf(a.name));
+  if (!box()) return;
+  if (!files.length){ box().innerHTML = `<div class="empty">この方の同意書の写真が見つかりません。<br>${STAFF ? '事務所に連絡してください。' : 'Dropbox の「◆利用者情報」にこの方のフォルダ（施設　氏名）と同意書の写真があるか確かめてください。'}</div>`; return; }
+  let url = '';
+  const show = async i => {
+    const b = box(); if (!b) return; if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(await files[i].h.getFile());
+    b.innerHTML = (files.length > 1 ? `<div class="seg" style="margin-bottom:8px">${files.map((x, j) => `<button class="${i === j ? 'on' : ''}" data-dv="${j}">${esc(douiLabelOf(x.name))}</button>`).join('')}</div>` : '')
+      + `<div class="hint" style="margin-bottom:6px">${esc(douiLabelOf(files[i].name))} の同意書　<a href="${url}" target="_blank">別の画面で大きく開く</a></div><div style="max-height:72vh;overflow:auto;text-align:center"><img src="${url}" alt="同意書" style="max-width:100%;border-radius:4px;box-shadow:0 1px 6px rgba(0,0,0,.25)"></div>`;
+    b.querySelectorAll('[data-dv]').forEach(x => x.onclick = () => show(+x.dataset.dv));
+  };
+  await show(0);
+  dlg.addEventListener('close', () => { if (url) URL.revokeObjectURL(url); }, { once:true });
+}
+function viewDouiList(){
+  const list = activePatients().filter(p => !ui.fT || sp(p.therapist) === ui.fT || sp(p.doer) === ui.fT), by = new Map();
+  for (const p of list){ const k = p.facility || '個人'; if (!by.has(k)) by.set(k, []); by.get(k).push(p); }
+  const note = !Sync.dir ? `<div class="banner warn">${STAFF ? '「設定」で Dropbox のフォルダを選ぶと、同意書の写真が見られます。' : '「設定・データ」で共有フォルダを選ぶと、同意書の写真が見られます。'}</div>` : '';
+  return `<div class="toolbar"><b style="font-size:17px">同意書を見る</b><span class="spacer"></span>${STAFF ? '' : filterBar()}</div>${note}
+    <div class="hint" style="margin-bottom:10px">名前を押すと、同意書の写真が出ます（新しい日付が先）。${STAFF ? '新しい同意書は、事務所で取り込むとここに出ます。' : 'JPEGで撮った写真は自動で入ります。iPhone の形（HEIC）の写真は「同意書をチェックして」で変換すると出ます。'}</div>`
+    + ([...by.keys()].map(k => `<div style="margin:12px 0 6px;font-weight:bold">${esc(k)}</div><div style="display:flex;flex-wrap:wrap;gap:8px">${by.get(k).map(p => `<button data-act="douiView" data-v="${p.id}" style="font-size:16px;padding:8px 14px">📄 ${esc(p.name)} 様</button>`).join('')}</div>`).join('') || '<div class="empty">患者さんがいません</div>');
+}
+// 事務所：JPEG の同意書を ◆利用者情報 から「同意書画像」に写し、施術者のアプリのフォルダにも配る（10分に1回。元の写真は動かさない）
+let douiCopyAt = 0;
+async function douiCopyAll(){
+  if (STAFF || Staff.state !== 'on' || Sync.state !== 'on' || !Sync.dir || Date.now() - douiCopyAt < 600000) return;
+  douiCopyAt = Date.now();
+  const copyIfNew = async (src, dirH, name) => {
+    const sf = await src.getFile();
+    try { const df = await (await dirH.getFileHandle(name)).getFile(); if (df.size === sf.size || df.lastModified >= sf.lastModified) return 0; } catch(e){}
+    await fsWrite(await dirH.getFileHandle(name, { create:true }), sf); return 1;
+  };
+  let n = 0;
+  try {
+    const base = await Sync.dir.getDirectoryHandle(DOUI_IMG, { create:true });
+    for (const f of Staff.list){
+      const tag = f.dirName.replace(/^（セリオ）⇔/, '');
+      for (const [u, uh] of await douiEntries(f.dir)){ if (uh.kind !== 'directory' || !DOUI_INFO.test(u)) continue;
+        for (const [pd, ph] of await douiEntries(uh)){ if (ph.kind !== 'directory' || /^■/.test(pd)) continue;
+          for (const [fn, fh] of await douiEntries(ph)) if (fh.kind === 'file' && douiIsImg(fn))
+            n += await copyIfNew(fh, await walkDir(base, [tag, pd], true), fn.replace(/\s+/g, '').replace(/\.(jpe?g|png)$/i, '.jpg')); } }
+      if (!f.sub) continue;   // 施術者のアプリを配っている人だけ
+      let mine; try { mine = await base.getDirectoryHandle(tag); } catch(e){ continue; }
+      const dst = await f.sub.getDirectoryHandle(DOUI_IMG, { create:true });
+      for (const [pd, ph] of await douiEntries(mine)){ if (ph.kind !== 'directory') continue;
+        for (const [fn, fh] of await douiEntries(ph)) if (fh.kind === 'file') n += await copyIfNew(fh, await walkDir(dst, [pd], true), fn); }
+    }
+    if (n) console.log('同意書の写真', n, '枚を写しました');
+  } catch(e){ console.error('同意書の写真', e); }
 }
 function viewConsent(){
-  if (STAFF) return viewConsentList();
+  if (STAFF) return viewDouiList();
   if (ui.cview === 'photo') return consentViewSwitch() + viewPhotoCheck();
+  if (ui.cview === 'pics') return consentViewSwitch() + viewDouiList();
   return consentViewSwitch() + viewConsentList();
 }
 function viewConsentList(){
@@ -4705,6 +4782,7 @@ const ACT = {
   pvDEdit: () => openDoctor(PV.pid, [], PV.did),
   pvDMake: () => openDoctor(PV.pid),
   cView: v => { ui.cview = v; render(); },
+  douiView: id => douiOpenFor(id),
   cPhoto: v => openPhoto(v), cFix: v => openPhotoFix(v), cHospBulk: () => photoHospBulk(),
   cOk: v => { commit(() => { S.consentOk = { ...S.consentOk, [v]:todayStr() }; }, '確認済みにしました'); if (dlg.open) dlg.close(); },
   cRegPhoto: v => { const g = photoChecks().find(x => x.gk === v); if (!g || !g.p) return; const r = g.cur.read || {};
@@ -4846,7 +4924,7 @@ if (STAFF){ $('#roleTag').innerHTML = ` <span class="tag" style="font-size:13px;
   tabs.querySelector('[data-tab="settings"]').insertAdjacentHTML('beforebegin', '<button data-tab="offreq">✉ 休みの連絡</button><button data-tab="cal">🗓 施設カレンダー</button>');
   Cal.init();
   tabs.querySelectorAll('button').forEach(b => { if (!SIMPLE_TABS.includes(b.dataset.tab)) b.style.display = 'none'; });
-  const lb = { maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書', pay:'💴 委託費の請求', jc:'📋 事務チェック表', settings:'設定' };
+  const lb = { maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書', consent:'📄 同意書', pay:'💴 委託費の請求', jc:'📋 事務チェック表', settings:'設定' };
   for (const [k, t] of Object.entries(lb)){ const b = tabs.querySelector(`[data-tab="${k}"]`); if (b) b.firstChild.textContent = t + ' '; }
   document.querySelector('.head-right a[href*="使い方ガイド"]')?.remove();
   ui.tab = 'home';

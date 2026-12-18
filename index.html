@@ -120,6 +120,7 @@ nav.tabs button.on{ color:var(--accent); font-weight:bold; }
 <nav class="tabs" id="tabs" style="display:none">
   <button data-tab="plan"><b>📅</b>予定</button>
   <button data-tab="docs"><b>📝</b>書類</button>
+  <button data-tab="doui"><b>📄</b>同意書</button>
   <button data-tab="set"><b>⚙</b>設定</button>
 </nav>
 <div id="toast"></div>
@@ -543,7 +544,13 @@ async function douiOpen(rpid){
 }
 async function douiFiles(rpid, dirs){
   try { let files = [];
-    for (const d of dirs){ const l = await B.list(d.path); files.push(...l.filter(e => e.tag === 'file' && /同意書/.test(e.name) && /\.(hei[cf]|jpe?g|png)$/i.test(e.name))); }
+    for (const d of dirs){
+      // 事務所で JPEG に変えた写真（HEIC は Android・PC で見られないため）：■セリオアプリ\システム用（さわらない）\書類作成\同意書画像\<施設　氏名>
+      try { const c = await B.list(cfg.base + '/' + SYS + '/書類作成/同意書画像/' + d.name); files.push(...c.filter(e => e.tag === 'file' && /同意書/.test(e.name) && /\.(jpe?g|png)$/i.test(e.name))); } catch(_){}
+      const l = await B.list(d.path); files.push(...l.filter(e => e.tag === 'file' && /同意書/.test(e.name) && /\.(hei[cf]|jpe?g|png)$/i.test(e.name))); }
+    const best = new Map(), isHeic = n => /\.hei[cf]$/i.test(n);
+    for (const x of files){ const k = x.name.replace(/\s+/g, '').replace(/\.[^.]+$/, ''), o = best.get(k); if (!o || (isHeic(o.name) && !isHeic(x.name))) best.set(k, x); }
+    files = [...best.values()];
     files.sort((a, b) => douiDate(b.name) - douiDate(a.name) || String(b.mod).localeCompare(String(a.mod)));
     if (!ui.doui || ui.doui.rpid !== rpid) return;
     if (!files.length){ ui.doui.pick = null; ui.doui.msg = 'この方のフォルダに、同意書の写真がありません。'; return render(); }
@@ -558,17 +565,28 @@ async function douiShow(i){
   catch(e){ if (ui.doui === d) d.msg = '写真を読めませんでした。電波のよい所で、もう一度開いてください。'; }
   render();
 }
+// 「同意書」タブ：自分の患者さんの一覧（施設ごと）→ 押すと同意書の写真
+function viewDoui(){
+  if (!data.route || !data.route.patients.length) return '<div class="banner warn">患者さんの情報がまだ届いていません。事務所に連絡してください。</div>';
+  const by = new Map();
+  for (const p of data.route.patients){ const f = p.facility || '個人'; if (!by.has(f)) by.set(f, []); by.get(f).push(p); }
+  const fs = [...by.keys()].sort((a, b) => (a === '個人') - (b === '個人') || a.localeCompare(b, 'ja'));
+  return `<div class="hint" style="margin:4px 2px 10px">名前を押すと、Dropbox の「${INFO_DIR}」にある同意書の写真が出ます。</div>` +
+    fs.map(f => `<div style="margin:12px 2px 6px;font-weight:bold;color:var(--mut)">${esc(f)}</div>` +
+      by.get(f).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ja')).map(p => `<button class="btn" data-act="dvOpen" data-v="${esc(p.id)}" style="display:block;width:100%;text-align:left;margin-bottom:8px;font-size:17px">📄 ${esc(routeName(p.name))} 様</button>`).join('')).join('');
+}
 function douiHTML(){
   const d = ui.doui; if (!d) return '';
   const files = d.files.length > 1 ? `<div class="dv-files">${d.files.map((f, i) => `<button class="${i === d.idx ? 'on' : ''}" data-act="dvFile" data-v="${i}">${esc(douiLabel(f.name))}</button>`).join('')}</div>` : '';
   const title = d.files[d.idx] ? douiLabel(d.files[d.idx].name) + ' 同意書' : '同意書';
-  const body = d.src ? `<img src="${d.src}" alt="同意書" style="width:${Math.round(d.zoom * 100)}%" onerror="this.outerHTML='<div class=&quot;dv-msg&quot;>この写真は、このスマホでは表示できません。<br>iPhone で開いてください。</div>'">`
+  const body = d.src ? `<img src="${d.src}" alt="同意書" style="width:${Math.round(d.zoom * 100)}%" onerror="this.outerHTML='<div class=&quot;dv-msg&quot;>この写真はiPhoneの形（HEIC）なので、<br>このスマホ・PCでは見られません。<br>事務所に連絡してください。</div>'">`
     : d.pick ? `<div class="dv-msg" style="text-align:left">「${INFO_DIR}」に、この方の名前のフォルダが見つかりませんでした（字がちがうかもしれません）。<br>この方のフォルダを選んでください。</div>${d.pick.map((x, i) => `<button class="btn" data-act="dvDir" data-v="${i}" style="display:block;width:calc(100% - 24px);margin:0 12px 8px;text-align:left">📁 ${esc(x.name)}</button>`).join('') || '<div class="dv-msg">フォルダがありません</div>'}`
     : `<div class="dv-msg">${d.msg && /…$/.test(d.msg) ? '<span class="spin"></span><br>' : ''}${esc(d.msg || '').replace(/\n/g, '<br>')}</div>`;
   return `<div class="dv"><div class="dv-bar"><b>${esc(routeName(d.name))} 様　${esc(title)}</b>${d.src ? '<button data-act="dvZoom" data-v="-">－</button><button data-act="dvZoom" data-v="+">＋</button>' : ''}<button data-act="dvClose">✕</button></div>${files}<div class="dv-area">${body}</div></div>`;
 }
 Object.assign(ACT, {
   shDoui: () => { const s = ui.sheet; if (s) douiOpen(s.rpid); },
+  dvOpen: id => douiOpen(id),
   dvFile: i => douiShow(+i),
   dvDir: i => { const d = ui.doui; if (!d || !d.pick || !d.pick[+i]) return; const dir = d.pick[+i]; d.pick = null; d.msg = '同意書を探しています…'; render(); douiFiles(d.rpid, [dir]); },
   dvZoom: v => { const d = ui.doui; if (!d) return; d.zoom = Math.min(4, Math.max(1, d.zoom * (v === '+' ? 1.5 : 1 / 1.5))); if (d.zoom < 1.05) d.zoom = 1; render(); },
@@ -679,7 +697,7 @@ function render(){
     return;
   }
   if (!logged){ app.innerHTML = `<div class="center"><span class="spin"></span><p class="hint">${esc(ui.msg || '読み込み中…')}</p></div>`; return; }
-  app.innerHTML = ui.tab === 'set' ? viewSet() : viewPlan() + sheetHTML() + douiHTML();
+  app.innerHTML = ui.tab === 'set' ? viewSet() : ui.tab === 'doui' ? viewDoui() + douiHTML() : viewPlan() + sheetHTML() + douiHTML();
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t && t.closest('#tabs')){
