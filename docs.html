@@ -1868,19 +1868,20 @@ function ofMxItems(o){
   }
   return out;
 }
-const ofMxPicked = o => ofMxItems(o).filter(x => !(o.mxOff || []).includes(x.key) && !(x.mark === '〇' && !(o.mxOn || []).includes(x.key)));
+// もう×がついている人は選べない（理由を「施術者都合」で上書きせず、取り消しで元の×を消さないため。Codex の指摘 2026-12-18）
+const ofMxPicked = o => ofMxItems(o).filter(x => x.mark !== '×' && !(o.mxOff || []).includes(x.key) && !(x.mark === '〇' && !(o.mxOn || []).includes(x.key)));
 function ofMxHTML(o){
   const items = ofMxItems(o); if (!items.length) return '';
   const multi = new Set(items.map(x => x.ds)).size > 1, on = new Set(ofMxPicked(o).map(x => x.key));
   return `<div style="margin-bottom:12px;padding:10px 12px;background:#fff4f2;border:1px solid #f0b8ae;border-radius:8px"><b>〇×表</b>（当日・翌日の休み）
     <div class="hint" style="font-size:14px">✓の人の〇×表を「×（施術者都合）」にします。休まずに行く人は✓を外してください。</div>
-    ${items.map(x => `<label style="display:flex;align-items:center;gap:8px;font-size:17px;padding:4px 0"><input type="checkbox" data-ofx="${x.key}" ${on.has(x.key) ? 'checked' : ''} style="width:20px;height:20px">${multi ? wdS(x.ds) + '　' : ''}${esc(x.p.name)} 様 <span class="hint">${esc(x.p.facility)}${x.mark === '〇' ? '（〇がついています）' : x.mark === '×' ? '（もう×です）' : ''}</span></label>`).join('')}</div>`;
+    ${items.map(x => `<label style="display:flex;align-items:center;gap:8px;font-size:17px;padding:4px 0"><input type="checkbox" data-ofx="${x.key}" ${on.has(x.key) ? 'checked' : ''} ${x.mark === '×' ? 'disabled' : ''} style="width:20px;height:20px">${multi ? wdS(x.ds) + '　' : ''}${esc(x.p.name)} 様 <span class="hint">${esc(x.p.facility)}${x.mark === '〇' ? '（〇がついています）' : x.mark === '×' ? '（もう×です。そのままにします）' : ''}</span></label>`).join('')}</div>`;
 }
 // 〇×表の×（施術者都合）を付ける／外す（keys は '患者id|日付'）
 function ofMxApply(keys, on){
   for (const k of keys){ const [pid, ds] = k.split('|'), mk = ds.slice(0, 7), d = String(+ds.slice(8));
     let m = maruOf(pid, mk);
-    if (on){ if (!m){ m = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(m); } m.d[d] = '×'; m.why = { ...(m.why || {}), [d]:'施術者都合' }; }
+    if (on){ if (!m){ m = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(m); } if (m.d[d] === '×') continue; m.d[d] = '×'; m.why = { ...(m.why || {}), [d]:'施術者都合' }; }
     else if (m && m.d[d] === '×' && m.why && m.why[d] === '施術者都合'){ delete m.d[d]; const w = { ...m.why }; delete w[d]; if (Object.keys(w).length) m.why = w; else delete m.why; } }
 }
 function ofEachHTML(o){   // 特定の人だけ休むとき：振替を人ごとに
@@ -2515,70 +2516,98 @@ const douiParts = d => d.replace(/[（(][^）)]*[)）]/g, '').replace(/^[□■�
 const douiIsImg = n => /同意書/.test(n) && /\.(jpe?g|png)$/i.test(n);
 async function douiEntries(h){ const out = []; try { for await (const [n, x] of h.entries()) out.push([n, x]); } catch(e){} return out; }
 // この患者さんの写真のフォルダ（名前で探す。同じ名前が2人いれば施設で選ぶ）
+// この患者さんの写真のフォルダ。名前は完全に一致（「山田太郎」で「小山田太郎」を拾わない）。2つ以上なら施設で絞り、それでも2つ以上なら選んでもらう
 async function douiPatientDirs(p){
   if (!Sync.dir) return [];
   let base; try { base = await Sync.dir.getDirectoryHandle(DOUI_IMG); } catch(e){ return []; }
-  const tops = STAFF ? [base] : (await douiEntries(base)).filter(([, x]) => x.kind === 'directory').map(([, x]) => x);
+  const tops = STAFF ? [['', base]] : (await douiEntries(base)).filter(([, x]) => x.kind === 'directory');
   const k = nmKey(p.name), hits = [];
-  for (const t of tops) for (const [n, x] of await douiEntries(t)){ if (x.kind !== 'directory') continue; const ps = douiParts(n); if (nmKey(ps[ps.length - 1]) === k || nmKey(ps.join('')).endsWith(k)) hits.push({ name:n, dir:x, fac:ps.length > 1 ? ps.slice(0, -1).join('') : '' }); }
-  const ff = hits.filter(h => h.fac && sp(p.facility).includes(h.fac.slice(0, 3)));
+  for (const [tn, t] of tops) for (const [n, x] of await douiEntries(t)){ if (x.kind !== 'directory') continue; const ps = douiParts(n);
+    if (nmKey(ps[ps.length - 1]) === k || nmKey(ps.join('')) === k || (ps.length > 1 && nmKey(ps.slice(1).join('')) === k)) hits.push({ name:n, dir:x, who:tn, fac:ps.length > 1 ? ps.slice(0, -1).join('') : '' }); }
+  if (hits.length < 2) return hits;
+  const fk = nmKey(p.facility || '').slice(0, 2), ff = fk ? hits.filter(h => nmKey(h.fac).startsWith(fk)) : [];
   return ff.length ? ff : hits;
 }
-async function douiOpenFor(id){
+let douiSeq = 0;   // 開くたびに番号を変え、前に開いた人の写真が後から出ないようにする
+async function douiOpenFor(id, pickIdx){
   const p = S.patients.find(x => x.id === id); if (!p) return;
+  const seq = ++douiSeq, alive = () => seq === douiSeq && dlg.open && document.getElementById('dv_box');
   openDialog(`${esc(p.name)} 様　同意書`, '<div id="dv_box" style="width:min(900px,90vw);min-height:200px">同意書を探しています…</div>', '<span class="spacer"></span><button data-close>閉じる</button>');
-  const box = () => document.getElementById('dv_box');
-  const files = [];
-  for (const d of await douiPatientDirs(p)) for (const [n, h] of await douiEntries(d.dir)) if (h.kind === 'file' && douiIsImg(n)) files.push({ name:n, h });
-  files.sort((a, b) => douiDateOf(b.name) - douiDateOf(a.name));
-  if (!box()) return;
-  if (!files.length){ box().innerHTML = `<div class="empty">この方の同意書の写真が見つかりません。<br>${STAFF ? '事務所に連絡してください。' : 'Dropbox の「◆利用者情報」にこの方のフォルダ（施設　氏名）と同意書の写真があるか確かめてください。'}</div>`; return; }
   let url = '';
+  dlg.addEventListener('close', () => { if (seq === douiSeq) douiSeq++; if (url) URL.revokeObjectURL(url); }, { once:true });
+  let dirs = await douiPatientDirs(p); if (!alive()) return;
+  if (dirs.length > 1 && pickIdx == null){
+    alive().innerHTML = `<div class="banner warn">同じ名前のフォルダが2つ以上あります。この方のフォルダを選んでください。</div>${dirs.map((d, i) => `<button data-dvp="${i}" style="display:block;width:100%;text-align:left;margin:6px 0;font-size:16px">📁 ${esc(d.who ? d.who + '　' : '')}${esc(d.name)}</button>`).join('')}`;
+    alive().querySelectorAll('[data-dvp]').forEach(x => x.onclick = () => douiOpenFor(id, +x.dataset.dvp)); return;
+  }
+  if (pickIdx != null) dirs = dirs[pickIdx] ? [dirs[pickIdx]] : [];
+  const files = [];
+  for (const d of dirs) for (const [n, h] of await douiEntries(d.dir)) if (h.kind === 'file' && douiIsImg(n)) files.push({ name:n, h });
+  files.sort((a, b) => douiDateOf(b.name) - douiDateOf(a.name));
+  if (!alive()) return;
+  if (!files.length){ alive().innerHTML = `<div class="empty">この方の同意書の写真が見つかりません。<br>${STAFF ? '事務所に連絡してください。' : 'Dropbox の「◆利用者情報」にこの方のフォルダ（施設　氏名）と同意書の写真があるか確かめてください。'}</div>`; return; }
+  let cur = 0;
   const show = async i => {
-    const b = box(); if (!b) return; if (url) URL.revokeObjectURL(url);
-    url = URL.createObjectURL(await files[i].h.getFile());
+    cur = i; const file = await files[i].h.getFile(); if (!alive() || cur !== i) return;
+    if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(file);
+    const b = alive();
     b.innerHTML = (files.length > 1 ? `<div class="seg" style="margin-bottom:8px">${files.map((x, j) => `<button class="${i === j ? 'on' : ''}" data-dv="${j}">${esc(douiLabelOf(x.name))}</button>`).join('')}</div>` : '')
       + `<div class="hint" style="margin-bottom:6px">${esc(douiLabelOf(files[i].name))} の同意書　<a href="${url}" target="_blank">別の画面で大きく開く</a></div><div style="max-height:72vh;overflow:auto;text-align:center"><img src="${url}" alt="同意書" style="max-width:100%;border-radius:4px;box-shadow:0 1px 6px rgba(0,0,0,.25)"></div>`;
     b.querySelectorAll('[data-dv]').forEach(x => x.onclick = () => show(+x.dataset.dv));
   };
   await show(0);
-  dlg.addEventListener('close', () => { if (url) URL.revokeObjectURL(url); }, { once:true });
 }
 function viewDouiList(){
   const list = activePatients().filter(p => !ui.fT || sp(p.therapist) === ui.fT || sp(p.doer) === ui.fT), by = new Map();
   for (const p of list){ const k = p.facility || '個人'; if (!by.has(k)) by.set(k, []); by.get(k).push(p); }
-  const note = !Sync.dir ? `<div class="banner warn">${STAFF ? '「設定」で Dropbox のフォルダを選ぶと、同意書の写真が見られます。' : '「設定・データ」で共有フォルダを選ぶと、同意書の写真が見られます。'}</div>` : '';
+  const note = (!STAFF && douiCopyErr ? `<div class="banner warn">同意書の写真を ${douiCopyErr} 件写せませんでした（Dropbox の同期中かもしれません）。しばらくすると、もう一度写します。</div>` : '') + (!Sync.dir ? `<div class="banner warn">${STAFF ? '「設定」で Dropbox のフォルダを選ぶと、同意書の写真が見られます。' : '「設定・データ」で共有フォルダを選ぶと、同意書の写真が見られます。'}</div>` : '');
   return `<div class="toolbar"><b style="font-size:17px">同意書を見る</b><span class="spacer"></span>${STAFF ? '' : filterBar()}</div>${note}
     <div class="hint" style="margin-bottom:10px">名前を押すと、同意書の写真が出ます（新しい日付が先）。${STAFF ? '新しい同意書は、事務所で取り込むとここに出ます。' : 'JPEGで撮った写真は自動で入ります。iPhone の形（HEIC）の写真は「同意書をチェックして」で変換すると出ます。'}</div>`
     + ([...by.keys()].map(k => `<div style="margin:12px 0 6px;font-weight:bold">${esc(k)}</div><div style="display:flex;flex-wrap:wrap;gap:8px">${by.get(k).map(p => `<button data-act="douiView" data-v="${p.id}" style="font-size:16px;padding:8px 14px">📄 ${esc(p.name)} 様</button>`).join('')}</div>`).join('') || '<div class="empty">患者さんがいません</div>');
 }
 // 事務所：JPEG の同意書を ◆利用者情報 から「同意書画像」に写し、施術者のアプリのフォルダにも配る（10分に1回。元の写真は動かさない）
-let douiCopyAt = 0;
+let douiCopyAt = 0, douiCopyErr = 0;
+const DOUI_LOG = '_写した元.json';   // 写した元の写真の大きさ・更新日時（同じ大きさで中身だけ差し替えても気づけるように）
 async function douiCopyAll(){
   if (STAFF || Staff.state !== 'on' || Sync.state !== 'on' || !Sync.dir || Date.now() - douiCopyAt < 600000) return;
   douiCopyAt = Date.now();
-  const copyIfNew = async (src, dirH, name) => {
-    const sf = await src.getFile();
-    try { const df = await (await dirH.getFileHandle(name)).getFile(); if (df.size === sf.size || df.lastModified >= sf.lastModified) return 0; } catch(e){}
-    await fsWrite(await dirH.getFileHandle(name, { create:true }), sf); return 1;
+  let n = 0, bad = 0;
+  const readLog = async d => { try { return JSON.parse((await fsRead(await d.getFileHandle(DOUI_LOG))).text) || {}; } catch(e){ return {}; } };
+  const writeLog = async (d, log) => { try { await fsWrite(await d.getFileHandle(DOUI_LOG, { create:true }), JSON.stringify(log)); } catch(e){ bad++; } };
+  // 元の写真が前に写した時と違えば（大きさ・更新日時）写す
+  const copy = async (src, dirH, name, log, key) => {
+    try { const sf = await src.getFile(), sig = sf.size + ':' + sf.lastModified;
+      if (log[key] === sig){ try { await dirH.getFileHandle(name); return; } catch(e){} }
+      await fsWrite(await dirH.getFileHandle(name, { create:true }), sf); log[key] = sig; n++;
+    } catch(e){ bad++; console.warn('同意書の写真を写せませんでした', key, e); }
   };
-  let n = 0;
-  try {
-    const base = await Sync.dir.getDirectoryHandle(DOUI_IMG, { create:true });
-    for (const f of Staff.list){
-      const tag = f.dirName.replace(/^（セリオ）⇔/, '');
+  let base; try { base = await Sync.dir.getDirectoryHandle(DOUI_IMG, { create:true }); } catch(e){ douiCopyErr = 1; return; }
+  const log = await readLog(base);
+  for (const f of Staff.list){
+    const tag = f.dirName.replace(/^（セリオ）⇔/, '');
+    try {
+      // ① ◆利用者情報 の JPEG の同意書 → 事務所の「同意書画像」（HEIC は scan.js で変換）
       for (const [u, uh] of await douiEntries(f.dir)){ if (uh.kind !== 'directory' || !DOUI_INFO.test(u)) continue;
         for (const [pd, ph] of await douiEntries(uh)){ if (ph.kind !== 'directory' || /^■/.test(pd)) continue;
-          for (const [fn, fh] of await douiEntries(ph)) if (fh.kind === 'file' && douiIsImg(fn))
-            n += await copyIfNew(fh, await walkDir(base, [tag, pd], true), fn.replace(/\s+/g, '').replace(/\.(jpe?g|png)$/i, '.jpg')); } }
-      if (!f.sub) continue;   // 施術者のアプリを配っている人だけ
+          for (const [fn, fh] of await douiEntries(ph)) if (fh.kind === 'file' && douiIsImg(fn)){
+            const to = fn.replace(/\s+/g, '').replace(/\.(jpe?g|png)$/i, '.jpg');
+            try { await copy(fh, await walkDir(base, [tag, pd], true), to, log, [tag, pd, to].join('/')); } catch(e){ bad++; } } } }
+      if (!f.sub) continue;   // ② 施術者のアプリを配っている人だけ：その人の分を ■セリオアプリ\…\書類作成\同意書画像 にそのまま写す（写し先は事務所の写し。事務所にない写真は消す）
       let mine; try { mine = await base.getDirectoryHandle(tag); } catch(e){ continue; }
-      const dst = await f.sub.getDirectoryHandle(DOUI_IMG, { create:true });
+      const dst = await f.sub.getDirectoryHandle(DOUI_IMG, { create:true }), dlog = await readLog(dst), keep = new Set();
       for (const [pd, ph] of await douiEntries(mine)){ if (ph.kind !== 'directory') continue;
-        for (const [fn, fh] of await douiEntries(ph)) if (fh.kind === 'file') n += await copyIfNew(fh, await walkDir(dst, [pd], true), fn); }
-    }
-    if (n) console.log('同意書の写真', n, '枚を写しました');
-  } catch(e){ console.error('同意書の写真', e); }
+        for (const [fn, fh] of await douiEntries(ph)) if (fh.kind === 'file'){ keep.add(pd + '/' + fn);
+          try { await copy(fh, await walkDir(dst, [pd], true), fn, dlog, pd + '/' + fn); } catch(e){ bad++; } } }
+      for (const [pd, ph] of await douiEntries(dst)){ if (ph.kind !== 'directory') continue;
+        for (const [fn, fh] of await douiEntries(ph)) if (fh.kind === 'file' && !keep.has(pd + '/' + fn)){ try { await ph.removeEntry(fn); delete dlog[pd + '/' + fn]; n++; } catch(e){ bad++; } }
+        try { if (!(await douiEntries(ph)).length) await dst.removeEntry(pd); } catch(e){} }
+      await writeLog(dst, dlog);
+    } catch(e){ bad++; console.warn('同意書の写真', tag, e); }
+  }
+  await writeLog(base, log);
+  douiCopyErr = bad;
+  if (n) console.log('同意書の写真', n, '枚を写しました／消しました');
+  if (bad) douiCopyAt = Date.now() - 480000;   // 失敗があれば2分後にもう一度
 }
 function viewConsent(){
   if (STAFF) return viewDouiList();

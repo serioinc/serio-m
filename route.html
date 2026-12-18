@@ -2919,6 +2919,8 @@ if (VIEW){
   const hd = $('.app-head'); if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--mh', hd.offsetHeight + 'px')).observe(hd);
   if (!localStorage.getItem(STORE_KEY + '-ui')) ui.orient = 'v';   // はじめは「縦（時間が縦）」（スマホでは名前が読みやすい）
   const lo = document.createElement('button'); lo.dataset.act = 'mLogout'; lo.textContent = 'ログアウト'; lo.className = 'm-logout'; $('#undoBtn').after(lo);
+  // 事務所のアカウントで施術者のフォルダも見えるとき：施術者の画面（〇×・書類など）に切り替える（本人 2026-12-18）
+  try { { const sw = document.createElement('button'); sw.textContent = '👤 施術者の画面'; sw.className = 'm-logout'; sw.onclick = () => location.replace('index.html#pick'); lo.before(sw); } } catch(e){}
 }
 S = load();
 if (!localStorage.getItem(STORE_KEY)) persist();

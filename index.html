@@ -421,7 +421,13 @@ const ACT = {
   login: () => login(),
   pasteCode: async () => { try { const t = await navigator.clipboard.readText(); $('#dbxCode').value = t.trim(); } catch(e){ toast('欄を長押しして「ペースト」を押してください'); } },
   codeLogin: () => finishCode(($('#dbxCode') || {}).value),
-  pick: i => { const b = ui.choices[i]; cfg = isOffice(b) ? { base:b, office:true } : { base:b }; jset(K.cfg, cfg); ui.choices = null; if (cfg.office) return toRoute(); loadAll(true); },
+  pick: i => { const b = ui.choices[i], all = ui.choices.length > 1 ? ui.choices : (cfg.choices || null), was = cfg.base;
+    cfg = { ...(isOffice(b) ? { base:b, office:true } : { base:b }), ...(all ? { choices:all } : {}) }; jset(K.cfg, cfg); ui.choices = null;
+    if (cfg.office) return toRoute();
+    if (was !== b){ data = null; localStorage.removeItem(K.cache); ui.phase = 'start'; ui.day = todayStr(); ui.tab = 'plan'; ui.sheet = null; ui.doui = null; render(); }
+    loadAll(true); },
+  swPick: () => { ui.choices = cfg.choices; ui.phase = 'pick'; render(); scrollTo(0, 0); },
+  swBack: () => { ui.choices = null; if (cfg.office) return toRoute(); ui.phase = data ? 'ready' : 'start'; render(); },
   refind: () => { if (!confirm('フォルダを探し直しますか？')) return; cfg = {}; localStorage.removeItem(K.cfg); start(); },
   logout: async () => { if (!confirm('このスマホからログアウトして、スマホに残っている予定などを消しますか？\n（Dropbox のデータは消えません）')) return;
     await B.revoke();
@@ -520,8 +526,12 @@ async function douiFolders(){
 const douiNoKakko = n => String(n || '').replace(/[(（][^)）]*[)）]/g, '').trim();
 function douiMatch(list, rp){
   const k = nmKey(douiNoKakko(routeName(rp.name))); if (!k) return [];
-  return list.filter(f => { const n = douiNoKakko(f.name), parts = n.split(/[\s　]+/).filter(Boolean);
-    return nmKey(parts.length > 1 ? parts.slice(1).join('') : n) === k || nmKey(n).endsWith(k); });
+  const hits = list.filter(f => { const n = douiNoKakko(f.name).replace(/^[□■◇◆☆★※]+/, ''), parts = n.split(/[\s　]+/).filter(Boolean);
+    return nmKey(parts[parts.length - 1]) === k || (parts.length > 1 && nmKey(parts.slice(1).join('')) === k) || nmKey(n) === k; });
+  if (hits.length < 2) return hits;
+  const fk = nmKey(rp.facility || '').slice(0, 2), facOf = f => nmKey(douiNoKakko(f.name).replace(/^[□■◇◆☆★※]+/, '').split(/[\s　]+/).filter(Boolean).slice(0, -1).join(''));
+  const ff = fk ? hits.filter(f => facOf(f).startsWith(fk)) : [];
+  return ff.length ? ff : hits;
 }
 const douiDate = n => { const m = /R(\d+)\.(\d+)\.(\d+)/.exec(n); return m ? (2018 + +m[1]) * 10000 + +m[2] * 100 + +m[3] : 0; };
 const douiLabel = n => { const m = /R(\d+)\.(\d+)\.(\d+)/.exec(n); return m ? `R${m[1]}.${m[2]}.${m[3]}` : n.replace(/\.[^.]+$/, ''); };
@@ -538,7 +548,8 @@ async function douiOpen(rpid){
   ui.doui = { rpid, name:rp.name, files:[], idx:0, src:'', zoom:1, msg:'同意書を探しています…' }; render();
   try {
     const all = await douiFolders(), dirs = douiMatch(all, rp);
-    if (!dirs.length){ if (ui.doui && ui.doui.rpid === rpid){ ui.doui.pick = all.map(x => ({ name:x.name, path:x.path })).sort((a, b) => a.name.localeCompare(b.name, 'ja')); ui.doui.msg = ''; render(); } return; }
+    if (dirs.length > 1){ if (ui.doui && ui.doui.rpid === rpid){ ui.doui.pick = dirs.map(x => ({ name:x.name, path:x.path })); ui.doui.many = true; ui.doui.msg = ''; render(); } return; }
+    if (!dirs.length){ if (ui.doui && ui.doui.rpid === rpid){ ui.doui.many = false; ui.doui.pick = all.map(x => ({ name:x.name, path:x.path })).sort((a, b) => a.name.localeCompare(b.name, 'ja')); ui.doui.msg = ''; render(); } return; }
     await douiFiles(rpid, dirs);
   } catch(e){ if (ui.doui){ ui.doui.msg = e instanceof NeedLogin ? 'ログインが切れました。閉じてから ↻ を押してください。' : '同意書を読めませんでした。電波のよい所で、もう一度開いてください。'; render(); } }
 }
@@ -580,7 +591,7 @@ function douiHTML(){
   const files = d.files.length > 1 ? `<div class="dv-files">${d.files.map((f, i) => `<button class="${i === d.idx ? 'on' : ''}" data-act="dvFile" data-v="${i}">${esc(douiLabel(f.name))}</button>`).join('')}</div>` : '';
   const title = d.files[d.idx] ? douiLabel(d.files[d.idx].name) + ' 同意書' : '同意書';
   const body = d.src ? `<img src="${d.src}" alt="同意書" style="width:${Math.round(d.zoom * 100)}%" onerror="this.outerHTML='<div class=&quot;dv-msg&quot;>この写真はiPhoneの形（HEIC）なので、<br>このスマホ・PCでは見られません。<br>事務所に連絡してください。</div>'">`
-    : d.pick ? `<div class="dv-msg" style="text-align:left">「${INFO_DIR}」に、この方の名前のフォルダが見つかりませんでした（字がちがうかもしれません）。<br>この方のフォルダを選んでください。</div>${d.pick.map((x, i) => `<button class="btn" data-act="dvDir" data-v="${i}" style="display:block;width:calc(100% - 24px);margin:0 12px 8px;text-align:left">📁 ${esc(x.name)}</button>`).join('') || '<div class="dv-msg">フォルダがありません</div>'}`
+    : d.pick ? `<div class="dv-msg" style="text-align:left">「${INFO_DIR}」${d.many ? 'に、同じ名前のフォルダが2つ以上あります。' : 'に、この方の名前のフォルダが見つかりませんでした（字がちがうかもしれません）。'}<br>この方のフォルダを選んでください。</div>${d.pick.map((x, i) => `<button class="btn" data-act="dvDir" data-v="${i}" style="display:block;width:calc(100% - 24px);margin:0 12px 8px;text-align:left">📁 ${esc(x.name)}</button>`).join('') || '<div class="dv-msg">フォルダがありません</div>'}`
     : `<div class="dv-msg">${d.msg && /…$/.test(d.msg) ? '<span class="spin"></span><br>' : ''}${esc(d.msg || '').replace(/\n/g, '<br>')}</div>`;
   return `<div class="dv"><div class="dv-bar"><b>${esc(routeName(d.name))} 様　${esc(title)}</b>${d.src ? '<button data-act="dvZoom" data-v="-">－</button><button data-act="dvZoom" data-v="+">＋</button>' : ''}<button data-act="dvClose">✕</button></div>${files}<div class="dv-area">${body}</div></div>`;
 }
@@ -625,7 +636,7 @@ Object.assign(ACT, {
     if (busy) return toast('いま読み込み中です。少し待ってください');
     const md0 = `${+ds.slice(5, 7)}/${+ds.slice(8)}`;
     if (!confirm(`${md0} の予定の ${t.length}人に 〇 をつけますか？${ds > todayStr() ? '\n（まだ先の日です）' : ''}\n\n${t.map(x => x.name + ' 様').join('\n')}\n\n休みの人・もう〇×がついている人はそのままです。`)) return;
-    const before = JSON.stringify(data.docs.maru || []), op = d => { d.maru ||= []; for (const x of t) setMarks(d, x.pid, [ds], '〇', ''); };
+    const before = JSON.stringify(data.docs.maru || []), k = dayKey(ds), op = d => { d.maru ||= []; for (const x of t){ const r = d.maru.find(m => m.pid === x.pid && m.month === ds.slice(0, 7)); if (r && r.d && r.d[k]) continue; setMarks(d, x.pid, [ds], '〇', ''); } };
     op(data.docs); render();
     if (!(await doSave(op, `${t.length}人に 〇 をつけました`))){ data.docs.maru = JSON.parse(before); render(); } },
 });
@@ -688,7 +699,7 @@ function render(){
   }
   if (ui.phase === 'pick'){
     app.innerHTML = `<div class="card"><b>どのフォルダを使いますか？</b><div class="hint">施術者は自分の名前のフォルダ、事務所の人は「事務所」を選んでください</div>
-      ${ui.choices.map((c, i) => `<button class="btn big" style="margin-top:8px;text-align:left" data-act="pick" data-v="${i}">${isOffice(c) ? '🏢 事務所（ルート表を見るだけ）' : esc(c.split('/')[1] || c)}</button>`).join('')}</div>`;
+      ${ui.choices.map((c, i) => `<button class="btn big" style="margin-top:8px;text-align:left" data-act="pick" data-v="${i}">${isOffice(c) ? '🏢 事務所（ルート表を見るだけ）' : '👤 ' + esc((c.split('/')[1] || c).replace(/^（セリオ）⇔\d+\s*/, '')) + 'さんの画面（〇×・書類など）'}${c === cfg.base ? '　✓今' : ''}</button>`).join('')}</div>${cfg.base && data ? '<button class="btn" style="margin-top:10px" data-act="swBack">◀ もどる</button>' : ''}`;
     return;
   }
   if (ui.phase === 'error'){
@@ -697,7 +708,8 @@ function render(){
     return;
   }
   if (!logged){ app.innerHTML = `<div class="center"><span class="spin"></span><p class="hint">${esc(ui.msg || '読み込み中…')}</p></div>`; return; }
-  app.innerHTML = ui.tab === 'set' ? viewSet() : ui.tab === 'doui' ? viewDoui() + douiHTML() : viewPlan() + sheetHTML() + douiHTML();
+  const ob = cfg.choices && cfg.choices.length > 1 && !cfg.office ? `<div class="banner" style="display:flex;align-items:center;gap:8px;background:#fff6dd;border-color:#e8c766"><span style="flex:1">🏢 事務所で <b>${esc(meName() || (cfg.base.split('/')[1] || '').replace(/^（セリオ）⇔\d+\s*/, ''))}さん</b> の画面を使っています（入力すると本人の分に入ります）</span><button class="btn" data-act="swPick">切り替え</button></div>` : '';
+  app.innerHTML = ob + (ui.tab === 'set' ? viewSet() : ui.tab === 'doui' ? viewDoui() + douiHTML() : viewPlan() + sheetHTML() + douiHTML());
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t && t.closest('#tabs')){
@@ -723,6 +735,12 @@ async function start(){
       const pk = jget(K.pkce) || {};   // コードでログインの途中（Dropbox を見ている間に画面が読み直された）→ 貼り付ける画面に戻す
       if (IOS_APP && pk.code && pk.url && Date.now() - (pk.at || 0) < 30 * 60000){ ui.authUrl = pk.url; ui.phase = 'code'; return render(); }
       ui.phase = 'login'; return render(); }
+    if (location.hash === '#pick' && cfg.base){   // 事務所のルート表の「👤 施術者の画面」から（前に選んだ一覧がなければ探し直す）
+      history.replaceState(null, '', location.pathname);
+      if (!(cfg.choices && cfg.choices.length > 1)){ ui.msg = 'フォルダを探しています…'; render(); const found = await findFolders(); if (found.length > 1){ cfg = { ...cfg, choices:found }; jset(K.cfg, cfg); } }
+      if (cfg.choices && cfg.choices.length > 1){ ui.choices = cfg.choices; ui.phase = 'pick'; return render(); }
+      if (cfg.office){ toast('施術者のフォルダが見つかりません'); return toRoute(); }
+    }
     if (!cfg.base){
       ui.msg = 'フォルダを探しています…'; render();
       const found = await findFolders();
