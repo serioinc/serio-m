@@ -387,7 +387,7 @@ function viewPlan(){
       <button data-act="next" aria-label="次の日">▶</button></div>
     <div class="week">${week}</div>
     ${ds !== td ? `<div style="text-align:center;margin:-4px 0 10px"><button class="btn small" data-act="today">今日にもどる</button></div>` : ''}
-    ${banners}${list || `<div class="empty">この日の予定はありません</div>`}
+    ${banners}${dayAllOBtn(ds, items)}${list || `<div class="empty">この日の予定はありません</div>`}
     ${up.length ? `<h3 style="font-size:16px;margin:18px 0 6px">これからのお休み</h3><div class="card">${up.map(o => `<div style="padding:4px 0">${o.therapist ? '' : '🚫 '}${mdw(o.from)}${o.to && o.to !== o.from ? '〜' + mdw(o.to) : ''}${o.part ? ' ' + o.part : ''}
       <span class="hint">${o.therapist ? (o.pids && o.pids.length ? '一部の方だけ' : 'お休み') : esc(o.note || '医院の休み')}${o.sub ? `・振替 → ${mdw(o.sub)}` : ''}</span></div>`).join('')}</div>` : ''}
     <div class="hint" style="margin-top:12px">右の 〇 を押すと、その場で〇（施術した）がつきます。× は理由を選ぶとつきます（もう一度押すと直せます）。<br>予定を変えたいときは、事務所に連絡してください。事務所で変えると、ここにも出ます（↻ で最新にします）。</div>`;
@@ -435,6 +435,18 @@ const dayKey = ds => String(+ds.slice(8));
 function markOf(pid, ds){ const r = (data.docs.maru || []).find(x => x.pid === pid && x.month === ds.slice(0, 7)), k = dayKey(ds);
   return r ? { m:r.d[k] || '', why:(r.why || {})[k] || '' } : { m:'', why:'' }; }
 const shortWhy = w => /^施設/.test(w) ? '立入不可' : /^施術者/.test(w) ? '都合' : w.replace(/のため$/, '').replace(/（.*$/, '').replace(/^体調不良$/, '体調');
+// この日の予定を全部〇（本人 2026-12-18「〇×表に一気に丸をつけるのではなく、その日の予定を入れる場面で本日全部〇のボタン」）
+// 休みの人・もう〇か×がついている人はそのまま
+function dayAllOTargets(ds, items){
+  if (!data.docs) return []; const seen = new Set(), out = [];
+  for (const x of items){ if (x.off) continue; const pid = docsPid(x.p); if (!pid || seen.has(pid)) continue; seen.add(pid);
+    if (!markOf(pid, ds).m) out.push({ pid, name:x.p.name }); }
+  return out;
+}
+function dayAllOBtn(ds, items){
+  const t = dayAllOTargets(ds, items); if (!t.length) return '';
+  return `<button class="btn big" data-act="dayAllO" style="width:100%;margin:0 0 10px;background:#1f6f5c;color:#fff;border-color:#1f6f5c">〇 この日の予定を全部〇にする（${t.length}人）</button>`;
+}
 // 予定の行の右に 〇・× のボタン（〇はその場でつく。×だけ理由を選ぶ画面を出す）
 function mkBadge(rp, ds){
   if (!data.docs) return ''; const pid = docsPid(rp); if (!pid) return '';
@@ -509,6 +521,13 @@ Object.assign(ACT, {
     if (ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return;
     saveMarkFor(rpid, [ds], '〇', '', '〇をつけました'); },
   qX: rpid => { ui.sheet = { rpid, ds:ui.day, step:'why', quick:true }; render(); },
+  dayAllO: async () => { const ds = ui.day, t = dayAllOTargets(ds, dayPlan(ds).items); if (!t.length) return;
+    if (busy) return toast('いま読み込み中です。少し待ってください');
+    const md0 = `${+ds.slice(5, 7)}/${+ds.slice(8)}`;
+    if (!confirm(`${md0} の予定の ${t.length}人に 〇 をつけますか？${ds > todayStr() ? '\n（まだ先の日です）' : ''}\n\n${t.map(x => x.name + ' 様').join('\n')}\n\n休みの人・もう〇×がついている人はそのままです。`)) return;
+    const before = JSON.stringify(data.docs.maru || []), op = d => { d.maru ||= []; for (const x of t) setMarks(d, x.pid, [ds], '〇', ''); };
+    op(data.docs); render();
+    if (!(await doSave(op, `${t.length}人に 〇 をつけました`))){ data.docs.maru = JSON.parse(before); render(); } },
 });
 
 /* ---------- 設定 ---------- */

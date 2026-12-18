@@ -334,6 +334,7 @@ table.mx td.n{font-weight:700}
 table.mx td.dc.ended{background:repeating-linear-gradient(135deg,#f1f1f1 0 4px,#e2e2e2 4px 8px)}
 table.mx .allo{white-space:nowrap;padding:0 3px;background:#fff}table.mx .allo button{font-size:11px;padding:2px 6px}
 @media print{table.mx .allo{display:none}}
+body.simple table.mx .allo{display:none}   /* 施術者：ひと月分の「予定日に〇」は出さない（本人 2026-12-18） */
 table.mx tr.g td{background:#eaf5ee;font-weight:600;color:#2d5a3a}
 table.mx tr.g td.s1{background:#eaf5ee}
 table.mx tr.tot td{background:#f3f5f8;font-weight:700}
@@ -2319,7 +2320,7 @@ function viewHome(){
   const mk = ui.month, list = nippoTargets(), left = list.filter(p => !nippoOf(p.id, mk)).length;
   const D = simpleDoctorLists(ui.dmonth), dleft = D.late.length + D.due.length;
   const card = (tab, ic, title, sub, todo) => `<button class="hcard" data-tab="${tab}"><span class="ic">${ic}</span><span><b>${title}</b><span class="sub ${todo ? 'todo' : ''}">${sub}</span></span><span class="go">›</span></button>`;
-  return `<div class="home"><h2>${esc(STAFF)}さん、おつかれさまです</h2>${connectNote()}${submitCard()}
+  return `<div class="home"><h2>${esc(STAFF)}さん、おつかれさまです</h2>${connectNote()}
     ${HUB ? '<button class="hcard" data-act="hubGo" data-v="route"><span class="ic">📅</span><span><b>予定（ルート表）</b><span class="sub">自分の訪問予定を見る</span></span><span class="go">›</span></button>' : ''}
     ${card('maru', '⭕', '〇×表をつける', '施術した日に 〇、お休みの日に ×')}
     ${card('nippo', '📝', '個人日報を作る', list.length ? (left ? `${+mk.slice(5)}月分　あと ${left} 人` : `${+mk.slice(5)}月分　✅ 全員できています`) : '対象の患者さんはいません', left)}
@@ -2330,7 +2331,8 @@ function viewHome(){
     ${card('mon', '🩺', '問診シート（体験会）', '体験会のときに書いて、事務所に送ります')}
     ${card('offreq', '✉', '休みの連絡', (() => { const n = S.offreq.filter(r => r.th === STAFF && !r.done && !r.cancel).length; return n ? `事務所の確認待ち ${n} 件` : '休む日と振替を事務所に送ります'; })())}
     <button class="hcard" data-act="sAddP" style="padding:14px 24px!important"><span class="ic">➕</span><span><b style="font-size:19px">新しい患者さんを追加</b><span class="sub">新しく担当になった方を登録します</span></span><span class="go">›</span></button>
-    <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。担当の患者さんがちがうときは、事務所に連絡してください。</div></div>`;
+    <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。担当の患者さんがちがうときは、事務所に連絡してください。</div>
+    <div style="margin-top:18px">${submitCard()}</div></div>`;   // 提出のボタンは一番下（本人 2026-12-18）
 }
 const nCom = n => n ? (n.comments || []).filter(x => String(x || '').trim()).length : 0;
 const comTag = n => !n ? '' : nCom(n) ? `<span class="tag ok">💬 コメントあり（${nCom(n)}）</span>` : '<span class="tag warn">💬 コメントなし</span>';
@@ -3917,10 +3919,10 @@ function viewMaru(){
       <span class="stat"><b>${esc(STAFF || th)}</b> さん</span><span class="stat">患者 <b>${list.length}</b> 名</span><span class="stat">〇 合計 <b>${total}</b> 回</span>
       <span class="spacer"></span>
       ${canDb ? '<button data-act="xFromDb">Dropboxの〇×表から取り込む</button>' : ''}
-      ${(() => { const e = mxAllPlan(list, mk); return `<button data-act="xAllOAll" ${e.days ? '' : 'disabled'} title="${e.days ? '表の全員（' + e.people + '名）の、訪問曜日で空いている日（合わせて' + e.days + 'マス）に〇を付けます。×の日はそのままです' : '予定日は、みんな〇か×が入っています'}">全員の予定日に〇</button>`; })()}
+      ${STAFF ? '' : (() => { const e = mxAllPlan(list, mk); return `<button data-act="xAllOAll" ${e.days ? '' : 'disabled'} title="${e.days ? '表の全員（' + e.people + '名）の、訪問曜日で空いている日（合わせて' + e.days + 'マス）に〇を付けます。×の日はそのままです' : '予定日は、みんな〇か×が入っています'}">全員の予定日に〇</button>`; })()}
       <button data-act="xImport">Excelの〇×表を取り込む</button>
       <button class="primary" data-act="xSave" ${list.length ? '' : 'disabled'}>📄 Excelを作る（${monthLabel(mk)}）</button></div>
-    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。薄い青のマス＝訪問曜日。ふだんはその日に〇を付けてください。まとめて付けたいときは、右はしの「予定日に〇」（その人だけ）か、上の「全員の予定日に〇」で、訪問曜日の空いている日に〇が付きます（×の日はそのまま。先の日が入るときは確かめてから付けます）。名前を押すと、番号・区分・並び順などを直せます。<br>
+    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。薄い青のマス＝訪問曜日。ふだんはその日に〇を付けてください。${STAFF ? 'スマホの「予定」で、その日の予定を全部〇にするボタンも使えます。' : 'まとめて付けたいときは、右はしの「予定日に〇」（その人だけ）か、上の「全員の予定日に〇」で、訪問曜日の空いている日に〇が付きます（×の日はそのまま。先の日が入るときは確かめてから付けます）。'}名前を押すと、番号・区分・並び順などを直せます。<br>
       並び・施設名・番号・氏名の書き方は、取り込んだ〇×表のとおりです。Excelは「${MX_SUFFIX}」を付けた新しいファイルとして保存し、今までの〇×表のExcelは変更しません。</div></div>
   ${list.length ? `<div class="mxwrap"><table class="mx"><thead>
     <tr><th class="s1" colspan="2" rowspan="2">施設名</th><th class="s3" rowspan="2">登録番号</th><th class="s4" rowspan="2">氏名</th><th colspan="3" rowspan="2"></th><th rowspan="2">部位数</th><th>日</th>${days.map(d => `<th class="${wc(d)}">${d}</th>`).join('')}<th rowspan="2">回数</th><th rowspan="2" class="allo">まとめて</th></tr>
