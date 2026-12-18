@@ -1167,26 +1167,48 @@ function mRoute(t, d, withHead){
   });
   return h;
 }
-// 週間ルート表は名字で出す（本人 2026-12-18「フルネームだと長いので苗字だけでもいい」）
-//   名字＝「予定表での呼び名」（施設の予定表と同じ）。呼び名がない人・同じ表に同じ呼び名が2人以上いる人はフルネーム
-function mSheetPage(t){
-  const ids = [...new Set(visitsOf(v => v.therapist === t).map(v => v.patientId))].filter(id => P.get(id));
-  const yb = new Map(ids.map(id => { const p = P.get(id); return [id, (p.yobi || '').trim() || handoutName(p)]; }));
+/* 週間ルート表（スマホ用）：曜日×時刻の表。1コマ（15分）をほぼ正方形にして、横にずらして見る
+   本人 2026-12-18「フルネームだと長いので苗字だけ」「生などの区別は入らない。施設名と苗字だけ」「縦長だと読みづらいので1コマを正方形に」
+   名字＝「予定表での呼び名」（施設の予定表と同じ）。呼び名がない人・同じ表に同じ呼び名が2人以上いる人はフルネーム */
+function mSheetHTML(t){
+  const mine = visitsOf(v => v.therapist === t).filter(v => P.get(v.patientId));
+  if (!mine.length) return '<div class="m-empty">予定がありません</div>';
+  const ids = [...new Set(mine.map(v => v.patientId))];
+  const yb = new Map(ids.map(id => { const p = P.get(id); return [id, ((p.yobi || '').trim() || handoutName(p)).replace(SEI_MARK, '').trim()]; }));
   const cnt = {}; for (const [id, y] of yb) (cnt[y] ||= new Set()).add(handoutName(P.get(id)));
-  const saved = ids.map(id => [id, P.get(id)]);
-  try {
-    for (const [id, p] of saved){ const y = yb.get(id); P.set(id, { ...p, name:cnt[y].size > 1 ? p.name : y + (SEI_MARK.test(p.name) ? '(生)' : '') }); }
-    return therapistPage(t);
-  } finally { for (const [id, p] of saved) P.set(id, p); }
+  const nm = id => { const y = yb.get(id); return cnt[y].size > 1 ? handoutName(P.get(id)) : y; };
+  const C = 44, LW = 30, HS = 20, { start, end } = printRange(mine), slots = (end - start) / SLOT, W = LW + slots * C;
+  const X = m => LW + (m - start) / SLOT * C, nDays = nDaysOf(mine);
+  const fsz = n => n.length <= 2 ? 15 : n.length <= 3 ? 13 : n.length <= 6 ? 12 : 10;
+  let h = `<style>.ms-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;background:#fff;border:1px solid #d5dbe0;border-radius:10px;margin-top:8px}
+.ms{position:relative}.ms-hd{position:relative;height:22px;border-bottom:1px solid #9aa3ad}
+.ms-hr{position:absolute;top:3px;font-size:12px;color:#555;transform:translateX(3px)}
+.ms-row{position:relative;border-bottom:1px solid #9aa3ad;background-image:repeating-linear-gradient(90deg,#9aa3ad 0 1px,transparent 1px ${C * 4}px),repeating-linear-gradient(90deg,#e6e9ec 0 1px,transparent 1px ${C}px);background-position:${LW}px 0}
+.ms-lab{position:sticky;left:0;z-index:3;width:${LW}px;height:100%;background:#f3f5f7;border-right:1px solid #9aa3ad;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:15px}
+.ms-st{position:absolute;top:2px;height:${HS - 4}px;border:1px solid;border-radius:3px;font-size:11px;line-height:${HS - 6}px;padding:0 3px;overflow:hidden;white-space:nowrap}
+.ms-b{position:absolute;border:1px solid;border-top-width:3px;border-radius:3px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;word-break:break-all;overflow:hidden;padding:1px}
+.ms-b.off{opacity:.45}</style><div class="ms-wrap"><div class="ms" style="width:${W}px"><div class="ms-hd">`;
+  for (let m = start; m < end; m += 60) h += `<span class="ms-hr" style="left:${X(m)}px">${m / 60}:00</span>`;
+  h += '</div>';
+  for (let d = 0; d < nDays; d++){
+    const vs = mine.filter(v => v.day === d), it = layoutLanes(vs), n = vs.length ? Math.max(1, ...it.map(i => i.n)) : 0;
+    h += `<div class="ms-row" style="height:${n ? HS + n * C + 2 : 26}px"><div class="ms-lab">${DAYS[d]}</div>`;
+    for (const r of runsOf(vs)){ const c = facColor(r.fac);
+      h += `<div class="ms-st" style="left:${X(r.start) + 1}px;width:${(r.end - r.start) / SLOT * C - 2}px;background:${c.bg};border-color:${c.bd};color:${c.ink}">${esc(r.fac)}</div>`; }
+    for (const i of it){ const v = i.v, p = P.get(v.patientId), c = facColor(p.facility), name = nm(v.patientId);
+      h += `<div class="ms-b ${isInactive(p) ? 'off' : ''}" style="left:${X(v.start) + 1}px;top:${HS + i.lane * C + 1}px;width:${Math.max(1, (v.end - v.start) / SLOT) * C - 2}px;height:${C - 2}px;font-size:${fsz(name)}px;background:${c.bg};border-color:${c.bd};color:${c.ink}">${esc(name)}</div>`; }
+    h += '</div>';
+  }
+  return h + '</div></div><div class="m-up" style="background:#eef5f2;color:#335;margin-top:8px">◀▶ 表を横にずらすと、ほかの時間が見られます。</div>';
 }
 function mViewTherapist(){
   const names = therapistNames(); if (!names.length) return '<div class="m-empty">まだ予定が届いていません</div>';
   const t = ui.therapist, d = ui.mday ?? mToday();
-  const head = `<div class="m-sticky"><div class="m-chips m-ths">${names.map(n => `<button class="${n === t ? 'on' : ''}" data-act="mT" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>${mDayChips(d, true)}<div class="m-chips" style="margin-top:6px"><button class="${d === 'sheet' ? 'on' : ''}" data-act="mD" data-v="sheet">📋 週間ルート表（印刷と同じ形）</button></div></div>`;
+  const head = `<div class="m-sticky"><div class="m-chips m-ths">${names.map(n => `<button class="${n === t ? 'on' : ''}" data-act="mT" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>${mDayChips(d, true)}<div class="m-chips" style="margin-top:6px"><button class="${d === 'sheet' ? 'on' : ''}" data-act="mD" data-v="sheet">📋 週間ルート表</button></div></div>`;
   const today = todayStr(), up = S.offs.filter(o => (o.therapist === t || !o.therapist) && (o.to || o.from) >= today).sort((a, b) => a.from < b.from ? -1 : 1).slice(0, 4);
   const upH = up.length ? `<div class="m-up">これからの休み：${up.map(o => esc(offLabel(o))).join('、')}</div>` : '';
   // 📋 ルート表：事務所で印刷する「週間訪問ルート表」（Excel のルート表の置き換え）と同じ形（本人 2026-12-18）
-  if (d === 'sheet') return head + `<h2 class="m-h">${esc(t)}さん　週間ルート表</h2>` + upH + `<div class="m-cal" data-act="mZoom"><div class="m-calin">${mSheetPage(t)}</div><div class="m-zhint">🔍 押すと大きくなります（横にするとさらに見やすくなります）</div></div>`;
+  if (d === 'sheet') return head + `<h2 class="m-h">${esc(t)}さん　週間ルート表</h2>` + upH + mSheetHTML(t);
   const body = d === 'all' ? [0, 1, 2, 3, 4, 5].map(i => `<div class="m-sec">${mRoute(t, i, true)}</div>`).join('') : `<div class="m-sec">${mRoute(t, d, false)}</div>`;
   return head + `<h2 class="m-h">${esc(t)}さん${d === 'all' ? '　1週間' : `　${DAYS[d]}曜`}</h2>` + upH + body;
 }
