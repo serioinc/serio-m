@@ -308,7 +308,8 @@ function slimRoute(d){
 function slimDocs(d){
   const me = d.meta.staff, ps = (d.patients || []).filter(p => p.active !== false), ids = new Set(ps.map(p => p.id)), from = addDays(todayStr(), -70).slice(0, 7);
   return { me, patients:ps.map(p => ({ id:p.id, name:p.name, facility:p.facility || '', routeId:p.routeId || '' })),
-    maru:(d.maru || []).filter(r => ids.has(r.pid) && r.month >= from).map(r => ({ pid:r.pid, month:r.month, d:r.d || {}, why:r.why || {} })) };
+    maru:(d.maru || []).filter(r => ids.has(r.pid) && r.month >= from).map(r => ({ pid:r.pid, month:r.month, d:r.d || {}, why:r.why || {} })),
+    subm:(d.subm || []).filter(x => x.on && x.th === me).map(x => x.month) };   // 提出済みの月（〇×は直せない）
 }
 let cfg = jget(K.cfg) || {}, data = jget(K.cache) || null, busy = false;
 const ui = { tab:'plan', day:todayStr(), of:null, phase:'start', msg:'', choices:null };
@@ -410,7 +411,7 @@ async function doSave(op, msg){
   busy = true; setSt('送信中…');
   let ok = false;
   try { await editDocs(op); toast(msg); ok = true; }
-  catch(e){ if (e instanceof NeedLogin){ ui.phase = 'login'; } else alert(e.message + '\n\n送れていません。電波のよい所で、もう一度送ってください。'); }
+  catch(e){ if (e instanceof NeedLogin){ ui.phase = 'login'; } else alert(/提出済み/.test(e.message) ? e.message : e.message + '\n\n送れていません。電波のよい所で、もう一度送ってください。'); }
   finally { busy = false; render(); }
   return ok;
 }
@@ -462,6 +463,7 @@ function dayAllOTargets(ds, items){
   return out;
 }
 function dayAllOBtn(ds, items){
+  if (lockedDay(ds)) return `<div class="banner" style="margin:0 0 10px">🔒 ${lockMsg(ds)}</div>`;
   const t = dayAllOTargets(ds, items); if (!t.length) return '';
   return `<button class="btn big" data-act="dayAllO" style="width:100%;margin:0 0 10px;background:#1f6f5c;color:#fff;border-color:#1f6f5c">〇 この日の予定を全部〇にする（${t.length}人）</button>`;
 }
@@ -603,6 +605,10 @@ Object.assign(ACT, {
   dvZoom: v => { const d = ui.doui; if (!d) return; d.zoom = Math.min(4, Math.max(1, d.zoom * (v === '+' ? 1.5 : 1 / 1.5))); if (d.zoom < 1.05) d.zoom = 1; render(); },
   dvClose: () => { ui.doui = null; render(); },
 });
+// 提出済みの月の〇×は直せない（本人 2026-12-18「提出済にした後は施術者側では〇×表を変更できないように」）
+const lockedDay = ds => !!(data && data.docs && (data.docs.subm || []).includes(ds.slice(0, 7)));
+const lockMsg = ds => `${+ds.slice(5, 7)}月分は提出済みなので、〇×は直せません。直すときは事務所に連絡してください。`;
+const lockedIn = (d, ds) => (d.subm || []).some(x => x.on && x.th === (d.meta || {}).staff && x.month === ds.slice(0, 7));   // 送る直前の最新のデータで
 async function saveMark(dates, mark, why, msg){
   const s = ui.sheet; ui.sheet = null;
   await saveMarkFor(s.rpid, dates, mark, why, msg);
@@ -610,10 +616,11 @@ async function saveMark(dates, mark, why, msg){
 // 先に画面の〇×を変えてから送る（送れなかったら元にもどす）
 async function saveMarkFor(rpid, dates, mark, why, msg){
   const rp = data.route.patients.find(p => p.id === rpid), pid = docsPid(rp); if (!pid) return;
+  const lk = dates.find(lockedDay); if (lk) return toast(lockMsg(lk));
   if (busy) return toast('いま読み込み中です。少し待ってください');
   const before = JSON.stringify(data.docs.maru || []);
   data.docs.maru ||= []; setMarks(data.docs, pid, dates, mark, why); render();
-  if (!(await doSave(d => setMarks(d, pid, dates, mark, why), msg))){ data.docs.maru = JSON.parse(before); render(); }
+  if (!(await doSave(d => { const l = dates.find(x => lockedIn(d, x)); if (l) throw new Error(lockMsg(l)); setMarks(d, pid, dates, mark, why); }, msg))){ data.docs.maru = JSON.parse(before); render(); }
 }
 Object.assign(ACT, {
   shClose: () => { ui.sheet = null; render(); },
@@ -631,12 +638,13 @@ Object.assign(ACT, {
     if (markOf(pid, ds).m === '〇'){ if (confirm('〇を消しますか？')) saveMarkFor(rpid, [ds], '', '', '〇を消しました'); return; }
     if (ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return;
     saveMarkFor(rpid, [ds], '〇', '', '〇をつけました'); },
-  qX: rpid => { ui.sheet = { rpid, ds:ui.day, step:'why', quick:true }; render(); },
+  qX: rpid => { if (lockedDay(ui.day)) return toast(lockMsg(ui.day)); ui.sheet = { rpid, ds:ui.day, step:'why', quick:true }; render(); },
   dayAllO: async () => { const ds = ui.day, t = dayAllOTargets(ds, dayPlan(ds).items); if (!t.length) return;
+    if (lockedDay(ds)) return toast(lockMsg(ds));
     if (busy) return toast('いま読み込み中です。少し待ってください');
     const md0 = `${+ds.slice(5, 7)}/${+ds.slice(8)}`;
     if (!confirm(`${md0} の予定の ${t.length}人に 〇 をつけますか？${ds > todayStr() ? '\n（まだ先の日です）' : ''}\n\n${t.map(x => x.name + ' 様').join('\n')}\n\n休みの人・もう〇×がついている人はそのままです。`)) return;
-    const before = JSON.stringify(data.docs.maru || []), k = dayKey(ds), op = d => { d.maru ||= []; for (const x of t){ const r = d.maru.find(m => m.pid === x.pid && m.month === ds.slice(0, 7)); if (r && r.d && r.d[k]) continue; setMarks(d, x.pid, [ds], '〇', ''); } };
+    const before = JSON.stringify(data.docs.maru || []), k = dayKey(ds), op = d => { if (lockedIn(d, ds)) throw new Error(lockMsg(ds)); d.maru ||= []; for (const x of t){ const r = d.maru.find(m => m.pid === x.pid && m.month === ds.slice(0, 7)); if (r && r.d && r.d[k]) continue; setMarks(d, x.pid, [ds], '〇', ''); } };
     op(data.docs); render();
     if (!(await doSave(op, `${t.length}人に 〇 をつけました`))){ data.docs.maru = JSON.parse(before); render(); } },
 });

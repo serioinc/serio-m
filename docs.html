@@ -397,6 +397,7 @@ button.big{font-size:20px!important;padding:14px 28px!important;border-radius:12
 .sa-btns button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 body.simple table.mx{font-size:14px}
 body.simple table.mx td.dc{width:30px;min-width:30px;height:30px;font-size:18px}
+.mx td[data-fx]{box-shadow:inset 0 0 0 2px #e0a000 !important;background:#fff3c4 !important}
 </style>
 <style>
 /* ===== スマホ用 ===== */
@@ -486,6 +487,7 @@ addEventListener('DOMContentLoaded', () => { const m = document.getElementById('
   <nav class="tabs" id="tabs">
     <button data-tab="home">🏠 ホーム <span class="badge" id="hmBadge"></span></button>
     <button data-tab="maru">〇×表</button>
+    
     <button data-tab="nippo">個人日報</button>
     <button data-tab="doctor">医師向け報告書 <span class="badge" id="drBadge"></span></button>
     <button data-tab="consent">同意書 <span class="badge" id="cnBadge"></span></button>
@@ -723,12 +725,13 @@ function normalize(s){
   if (!s.routeSkip || Array.isArray(s.routeSkip)) s.routeSkip = {};
   // 業務委託費（事務所だけ）：歩合率（施術者ごと・患者ごと）、そのほかの行（休み分・自費など）、単価
   if (!STAFF) delete s.payMine;   // payMine＝事務所から施術者に送る「その人の委託費の計算に使う物」（施術者用のデータだけが持つ）
-  if (STAFF) for (const l of ['payRates', 'payAdj', 'payConf', 'payBld']) delete s[l];   // 委託費は事務所だけ（施術者のファイルには残さない）
+  if (STAFF) for (const l of ['payRates', 'payAdj', 'payConf', 'payBld', 'maruFix']) delete s[l];   // 委託費は事務所だけ（施術者のファイルには残さない）
   else {
     if (!s.payRates || Array.isArray(s.payRates)){ const r = { '石坂':0.4, '十川':0.55, '大澤':0.5, '大野':0.56 };   // 委託費・入金表 R8.11 の率。ほかは60%
       s.payRates = r; }   
     if (!s.payAdj || Array.isArray(s.payAdj)) s.payAdj = {};
-    if (!s.payBld || Array.isArray(s.payBld)) s.payBld = {};   // 同じ家・同じ建物のまとめ（患者id → 名前）
+    if (!s.payBld || Array.isArray(s.payBld)) s.payBld = {};
+    if (!s.maruFix || Array.isArray(s.maruFix)) s.maruFix = {};   // 同じ家・同じ建物のまとめ（患者id → 名前）
     if (!s.payConf || Array.isArray(s.payConf)) s.payConf = { ma:470, hk:470, on:300, v:[2300, 1150, 460, 150], meisai:10, report:480, def:0.6 };
     if (!s.payConf.grp) s.payConf = { ...s.payConf, grp:['serio', 'o2'] };   // 施術者がちがっても合算する施術所（セリオ治療院・セリオ上里）。ほかは個人の出張届なので施術者ごと
     if (!s.payConf.man) s.payConf = { ...s.payConf, man:['逸見'], half:['新井'] };   // 逸見さんは計算なしで金額だけ手で入れる。新井さんは兄弟で等分するので半分の金額も出す
@@ -774,8 +777,8 @@ function reindex(){ P = new Map(S.patients.map(p => [p.id, p])); }
 
 /* ---- 変更の記録（複数PCで同時に編集しても1件ずつ合体できるようにする） ---- */
 const COLLS = ['patients','nippo','doctor','maru','subm','offreq','jc','payreq','mon'];   // mon＝問診シート（体験会）   // payreq＝施術者の委託費の請求（月ごとの提出・そのほかの行）と請求書に書く内容   // jc＝事務チェック表（集金・同意書依頼の行と、表ごとのメモ）   // offreq＝施術者からの「休みの連絡」   // maru＝〇×表、subm＝施術者の「提出済み」
-const LISTS = ['offices','commentList','goalList','yosuExamples','clinic','consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld'];
-const OFFICE_LISTS = ['consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld'];   // 事務所だけの記録（施術者には送らない）
+const LISTS = ['offices','commentList','goalList','yosuExamples','clinic','consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix'];
+const OFFICE_LISTS = ['consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix'];   // 事務所だけの記録（施術者には送らない）
 const bare = o => { const { u, ...r } = o; return JSON.stringify(r); };
 function diffAndStamp(before){
   const now = Date.now(), changes = [];
@@ -812,12 +815,15 @@ function undo(){
 }
 function mergeData(a, b){
   const out = clone(a);
-  out.deleted = { ...(b.deleted||{}) };
-  for (const [k, v] of Object.entries(a.deleted||{})) out.deleted[k] = Math.max(v, out.deleted[k] || 0);
+  out.deleted = { ...(a.deleted||{}) };
+  for (const [k, v] of Object.entries(b.deleted||{})) out.deleted[k] = Math.max(v, out.deleted[k] || 0);
   const alive = (id, u) => !((out.deleted[id] || 0) > 0 && out.deleted[id] >= (u || 0));
   for (const c of COLLS){
     const m = new Map();
-    for (const x of [...(b[c]||[]), ...(a[c]||[])]){ const cur = m.get(x.id); if (!cur || (x.u||0) >= (cur.u||0)) m.set(x.id, x); }
+    // 並び順は a（手元）の順を保ち、b にしかない物は後ろに足す（b の順にすると、施術者2人分を合わせるたびに順番が入れ替わり、
+    // 「変わった」と見なされて保存・描き直しが止まらなくなった。2026-12-18）。同じ時刻なら a を使う（前と同じ）
+    for (const x of (a[c]||[])) m.set(x.id, x);
+    for (const x of (b[c]||[])){ const cur = m.get(x.id); if (!cur || (x.u||0) > (cur.u||0)) m.set(x.id, x); }
     out[c] = [...m.values()].filter(x => alive(x.id, x.u)).map(clone);
   }
   out.listU = {};
@@ -827,11 +833,11 @@ function mergeData(a, b){
     if (ua === ub && !filled(a[l]) && filled(b[l])) v = b[l];                   // 同じ時刻（どちらも最初のまま）なら、中身がある方
     if (STAFF && !OFFICE_LISTS.includes(l) && filled(b[l])) v = b[l];           // 施術者用：一覧は事務所から届いた物を使う（施術者は変えない）
     out[l] = clone(v); out.listU[l] = Math.max(ua, ub); }
-  out.meta = { ...(b.meta||{}), ...(a.meta||{}) };
+  out.meta = { ...(a.meta||{}) }; for (const [k, v] of Object.entries(b.meta||{})) if (!(k in out.meta)) out.meta[k] = v;
   if (STAFF && b.payMine) out.payMine = clone(b.payMine);
   if (STAFF && b.routeMine) out.routeMine = clone(b.routeMine);   // 施術者用：自分のルート表（事務所から届いた物）   // 施術者用：委託費の計算に使う物は、事務所から届いた物を使う
   // moved＝事務所が「担当が変わったので、このフォルダから外した」記録（施術者用のデータだけが持つ）
-  if (a.moved || b.moved){ out.moved = { ...(b.moved||{}) }; for (const [k, v] of Object.entries(a.moved||{})) out.moved[k] = Math.max(v, out.moved[k] || 0); }
+  if (a.moved || b.moved){ out.moved = { ...(a.moved||{}) }; for (const [k, v] of Object.entries(b.moved||{})) out.moved[k] = Math.max(v, out.moved[k] || 0); }
   return normalize(out);
 }
 // 施術者用：担当が変わって事務所が外した患者（とその日報・報告書）を、この施術者の手元からも消す
@@ -1060,7 +1066,7 @@ const Staff = {
   async run(){
     if (this.state !== 'on' || this.busy) return;
     this.busy = true;
-    try { for (const f of this.list) if (f.sub) await this.syncOne(f); this.err = ''; this.lastRun = Date.now(); douiCopyAll(); }
+    try { for (const f of this.list) if (f.sub) await this.syncOne(f); this.err = ''; this.lastRun = Date.now(); douiCopyAll(); for (const h of AFTER_STAFF) try { h(); } catch(e){ console.error(e); } }
     catch(e){ console.error(e); this.err = e.message || String(e); if (e.name === 'NotAllowedError' || e.name === 'SecurityError') this.state = 'ask'; }
     finally { this.busy = false; if (ui.tab === 'settings' && !dlg.open) Sync.refresh(); }
   },
@@ -1071,7 +1077,7 @@ const Staff = {
     d.patients = d.patients.filter(x => !mv[x.id] && mine(x.id));
     d.nippo = d.nippo.filter(x => !mv[x.id] && mine(x.pid));
     d.doctor = d.doctor.filter(x => !mv[x.id] && mine(x.pid));
-    d.maru = (d.maru || []).filter(x => !mv[x.id] && mine(x.pid));
+    d.maru = (d.maru || []).filter(x => !mv[x.id] && mine(x.pid) && !mxLockedRec(x));
     d.subm = (d.subm || []).filter(x => !mv[x.id] && x.th === f.name);
     d.offreq = (d.offreq || []).filter(x => !mv[x.id] && x.th === f.name);
     d.jc = (d.jc || []).filter(x => !mv[x.id] && x.th === f.name);
@@ -1120,10 +1126,10 @@ const Staff = {
     out.meta = { role:'staff', staff:f.name, folder:f.dirName };
     return clone(out);
   },
-  sig(d){ return JSON.stringify([d.payMine || null, ...COLLS.map(c => byId(d[c])), ...LISTS.filter(l => !OFFICE_LISTS.includes(l)).map(l => d[l]), d.deleted || {}, d.moved || {}]); },
+  sig(d){ return JSON.stringify([d.payMine || null, (d.routeMine && d.routeMine.rows) || null, ...COLLS.map(c => byId(d[c])), ...LISTS.filter(l => !OFFICE_LISTS.includes(l)).map(l => d[l]), d.deleted || {}, d.moved || {}]); },
   async syncOne(f){
     let prev = null;
-    try { prev = normalize(JSON.parse((await fsRead(await f.sub.getFileHandle(DATA_FILE))).text)); }
+    try { const raw = JSON.parse((await fsRead(await f.sub.getFileHandle(DATA_FILE))).text), pm = raw.payMine; prev = normalize(raw); if (pm !== undefined) prev.payMine = pm; }   // normalize は raw そのものから payMine を消すので先に取っておく
     catch(e){ if (e.name !== 'NotFoundError') { f.err = e.message; throw e; } }
     if (prev && prev.meta && prev.meta.role !== 'staff'){ f.err = '事務所用のデータが置かれています。送るのを止めました'; return; }
     const extras = [];   // Dropbox の競合コピー（消すのは施術者のアプリ）
@@ -1824,7 +1830,7 @@ function render(){
   $('#cnBadge').textContent = cnCount() || '';
   if (STAFF && !SIMPLE_TABS.includes(ui.tab)) ui.tab = 'home';
   const v = STAFF ? { home:viewHome, maru:viewMaru, nippo:viewNippoSimple, doctor:viewDoctorSimple, consent:viewConsent, pay:viewPayStaff, jc:viewJc, mon:viewMon, offreq:viewOffReq, cal:viewCal, settings:viewSettings }[ui.tab]
-    : { home:viewOfficeHome, maru:viewMaru, nippo:viewNippo, doctor:viewDoctor, consent:viewConsent, patients:viewPatients, pay:viewPay, jc:viewJc, mon:viewMon, settings:viewSettings }[ui.tab] || viewOfficeHome;
+    : EXTRA_VIEWS[ui.tab] || { home:viewOfficeHome, maru:viewMaru, nippo:viewNippo, doctor:viewDoctor, consent:viewConsent, patients:viewPatients, pay:viewPay, jc:viewJc, mon:viewMon, settings:viewSettings }[ui.tab] || viewOfficeHome;
   const sl = $('.mxwrap') ? $('.mxwrap').scrollLeft : 0;   // 〇×表の横スクロールの位置を保つ
   $('#hmBadge').textContent = STAFF ? '' : (homeNoticeN() || '');
   if (ui.tab !== 'pay') ui.payEdit = false;
@@ -1879,7 +1885,7 @@ function ofMxHTML(o){
 }
 // 〇×表の×（施術者都合）を付ける／外す（keys は '患者id|日付'）
 function ofMxApply(keys, on){
-  for (const k of keys){ const [pid, ds] = k.split('|'), mk = ds.slice(0, 7), d = String(+ds.slice(8));
+  for (const k of keys){ const [pid, ds] = k.split('|'), mk = ds.slice(0, 7), d = String(+ds.slice(8)); if (mxLockedS(mk)) continue;
     let m = maruOf(pid, mk);
     if (on){ if (!m){ m = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(m); } if (m.d[d] === '×') continue; m.d[d] = '×'; m.why = { ...(m.why || {}), [d]:'施術者都合' }; }
     else if (m && m.d[d] === '×' && m.why && m.why[d] === '施術者都合'){ delete m.d[d]; const w = { ...m.why }; delete w[d]; if (Object.keys(w).length) m.why = w; else delete m.why; } }
@@ -2275,18 +2281,25 @@ function simpleDoctorLists(mk){
 const mdS = x => x ? `${+x.slice(5, 7)}/${+x.slice(8, 10)}` : '';
 const subTagOf = (th, mk) => { const x = subOf(th, mk); return x ? `<span class="tag ok">${+mk.slice(5)}月分 提出済み（${mdS(x.at)}）</span>` : `<span class="tag">${+mk.slice(5)}月分 まだ提出されていません</span>`; };
 const subOf = (th, mk) => S.subm.find(x => x.th === th && x.month === mk && x.on);
+// 施術者：提出済みの月の〇×表は直せない（直すときは事務所が「提出済み」を解除する）
+const mxLockedS = mk => !!STAFF && !!subOf(STAFF, mk);
+const mxLockMsg = mk => `${+mk.slice(5)}月分は提出済みなので、〇×表は直せません。直すときは事務所に連絡してください。`;
+// 事務所：その患者の〇×表（請求する施術者の表）が、その月は提出済みか
+const mxLockedRec = x => { const p = P.get(x.pid); if (!p) return false; const th = mxThList().find(t => mxIsOf(p, t)) || sp(p.therapist); return !!subOf(th, x.month); };
+const EXTRA_VIEWS = {}, AFTER_STAFF = [];
+let maruNoteHook = () => '';
 function submitCard(){
   const now = new Date(), cur = monthKey(now), prev = shiftMonth(cur, -1);
   const ms = (now.getDate() <= 10 && !subOf(STAFF, prev) ? [prev] : []).concat([cur]);
   return ms.map(mk => { const m = +mk.slice(5), x = subOf(STAFF, mk);
-    if (x) return `<div class="subm done"><span class="ic">✅</span><div><b>${m}月分は提出済みです</b><div class="sub">${mdS(x.at)} に提出しました</div></div><button data-act="subOff" data-v="${mk}">提出済みを解除する</button></div>`;
+    if (x) return `<div class="subm done"><span class="ic">✅</span><div><b>${m}月分は提出済みです</b><div class="sub">${mdS(x.at)} に提出しました</div></div><span class="hint" style="max-width:220px">〇×表は直せません。直すときは事務所に連絡してください。</span></div>`;
     const nl = nippoTargets().filter(p => !nippoOf(p.id, mk)).length, D = simpleDoctorLists(mk), dl = D.late.length + D.due.length;
     const chk = [nl ? `個人日報 あと${nl}人` : '個人日報 ✓', dl ? `医師向け報告書 あと${dl}人` : '医師向け報告書 ✓'].join('　／　');
     return `<div class="subm"><span class="ic">📮</span><div><b>${m}月分の提出</b><div class="sub">〇×表・個人日報・医師向け報告書がそろったら押してください（締切：${m}月の最終施術日）</div><div class="sub">${chk}</div></div><button class="primary big" data-act="subOn" data-v="${mk}">提出済みにする</button></div>`; }).join('');
 }
 function setSubmit(th, mk, on){
   const m = +mk.slice(5);
-  if (on && !confirm(`${m}月分を「提出済み」にしますか？\n（事務所に「提出済み」と伝わります）`)) return;
+  if (on && !confirm(`${m}月分を「提出済み」にしますか？\n（事務所に「提出済み」と伝わります）${STAFF ? '\n\n提出済みにすると、' + m + '月分の〇×表は直せなくなります。' : ''}`)) return;
   if (!on && !confirm(`${m}月分の「提出済み」を解除しますか？`)) return;
   commit(() => { const id = 'sub:' + th + ':' + mk; let x = S.subm.find(y => y.id === id); if (!x){ x = { id, th, month:mk }; S.subm.push(x); }
     Object.assign(x, on ? { on:true, at:todayStr(), by:STAFF || '事務所' } : { on:false, offAt:todayStr(), offBy:STAFF || '事務所' }); }, on ? `${m}月分を提出済みにしました` : `${m}月分の提出済みを解除しました`);
@@ -2443,8 +2456,8 @@ function viewNippo(){
     <span class="stat">対象 <b>${list.length}</b> 名</span><span class="stat">作成済み <b>${done}</b></span><span class="stat">未作成 <b>${list.length - done}</b></span>
     <span class="spacer"></span>
     <button class="primary" data-act="nSeq" ${done === list.length ? 'disabled' : ''}>▶ 未作成の人を質問形式で順番に作る</button>
-    <button data-act="nPrintAll" ${done ? '' : 'disabled'}>まとめて印刷（${done}枚）</button></div>
-    <div class="hint" style="margin-top:6px">${noInfo ? `個人日報の情報がまだない患者が ${noInfo} 名います（同意書管理表から取り込んだ人）。その施術者の個人日報のExcelを取り込むか、「患者」で「個人日報を作る」にチェックを入れると、ここに出ます。<br>` : ''}施設・傷病名・目標などは前の月の内容を引き継ぎます。質問に答えるだけで、施術日・施術経過所見・チェック欄・今月のご様子が入ります。</div></div>
+    <button data-act="nPrintAll" ${done ? '' : 'disabled'}>まとめて印刷（${done}枚）</button>${STAFF ? '' : '<button data-act="nImport" title="各施術者のフォルダの「■個人日報」の Excel から、傷病名・所見・目標・施術方針を入れます（空いている所だけ）">📥 個人日報をExcelから入れる</button>'}</div>
+    <div class="hint" style="margin-top:6px">${noInfo ? `個人日報の情報がまだない患者が ${noInfo} 名います（同意書管理表から取り込んだ人）。上の「📥 個人日報をExcelから入れる」で施術者の個人日報のExcelから入れるか、「患者」で「個人日報を作る」にチェックを入れると、ここに出ます。<br>` : ''}施設・傷病名・目標などは前の月の内容を引き継ぎます。質問に答えるだけで、施術日・施術経過所見・チェック欄・今月のご様子が入ります。</div></div>
   ${list.length ? `<table class="list"><thead><tr><th>氏名</th><th>施設名等</th><th>担当</th><th>ケアマネ</th><th>状態</th><th>コメント</th><th>施術日</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">対象の患者がいません</div>'}`;
 }
 function viewDoctor(){
@@ -3996,6 +4009,7 @@ function viewMaru(){
   const mk = ui.xmonth, th = mxTherapist(), nd = daysIn(mk);
   const top = `<div class="toolbar">${monthNav('xmonth')}<span class="spacer"></span>${STAFF ? '' : '<button data-act="xKarte" title="「■カルテ番号（一般・生保）.xlsx」の一般管理表・生保管理表から、全員の登録番号（カルテ番号）を入れます">カルテ番号をExcelから入れる</button> <button data-act="xFacNo" title="「■メディカルク　施設番号表（住所録）.xlsx」から、〇×表の「施設の番号」を入れます">施設番号をExcelから入れる</button>'}${!STAFF && mxTherapist() ? subTagOf(mxTherapist(), ui.xmonth) : ''}${STAFF ? '' : `<select data-f="xT"><option value="">担当を選ぶ</option>${mxThList().map(t => `<option ${ui.xT === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}</div>`;
   if (!th) return top + `<div class="card"><b>右上で施術者を選んでください。</b><div class="hint">〇×表は施術者ごとに1枚です。</div></div>`;
+  const lockNote = mxLockedS(mk) ? `<div class="banner warn">🔒 ${esc(mxLockMsg(mk))}</div>` : (STAFF ? '' : maruNoteHook(th, mk));
   const list = mxPatients(mk), outside = mxOutside(mk), groups = mxGroups(list), recs = new Map(S.maru.filter(r => r.month === mk).map(r => [r.pid, r.d])), whys = new Map(S.maru.filter(r => r.month === mk && r.why).map(r => [r.pid, r.why]));
   const now = new Date(), tday = monthKey(now) === mk ? now.getDate() : 0;
   const wc = d => { const w = wdOf(mk, d); return (w === 5 ? 'sat' : w === 6 ? 'sun' : '') + (d === tday ? ' t' : ''); };
@@ -4025,7 +4039,7 @@ function viewMaru(){
   const awayCard = away.length ? `<div class="card" style="margin-top:12px"><b>${esc(th)}さんが施術して、ほかの人の〇×表に入る患者（${away.length}名）</b>
     <div class="hint">〇×は ${esc(th)} さんが施術者用アプリで入力し、請求する人の〇×表に自動で入ります。移すには「患者」タブで「担当施術者」と「実際に施術する人」を直します。</div>
     <table class="list" style="margin-top:6px"><tbody>${away.map(p => { const t = mxThList().find(x => mxIsOf(p, x)) || sp(p.therapist); return `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.facility)}</td><td>〇 ${maruDays(p.id, mk).length} 回</td><td class="hint">${esc(sp(p.therapist))} さんの表</td><td class="act"><button class="small" data-act="xGo" data-v="${esc(t)}">その表を見る</button></td></tr>`; }).join('')}</tbody></table></div>` : '';
-  return top + `<div class="card"><div class="toolbar" style="margin:0">
+  return top + lockNote + `<div class="card"><div class="toolbar" style="margin:0">
       <span class="stat"><b>${esc(STAFF || th)}</b> さん</span><span class="stat">患者 <b>${list.length}</b> 名</span><span class="stat">〇 合計 <b>${total}</b> 回</span>
       <span class="spacer"></span>
       ${canDb ? '<button data-act="xFromDb">Dropboxの〇×表から取り込む</button>' : ''}
@@ -4109,6 +4123,7 @@ function mxAllPlan(list, mk){
   return { out, days, people:out.length };
 }
 function mxAllOAll(){
+  if (mxLockedS(ui.xmonth)) return toast(mxLockMsg(ui.xmonth));
   const mk = ui.xmonth, e = mxAllPlan(mxPatients(mk), mk);
   if (!e.days) return toast('予定日は、みんな〇か×が入っています');
   const fut = e.out.reduce((a, x) => a + x.add.filter(d => mxIsFuture(mk, d)).length, 0);
@@ -4123,6 +4138,7 @@ function mxAllOAll(){
 }
 function mxAllO(pid){
   const p = P.get(pid), mk = ui.xmonth; if (!p) return;
+  if (mxLockedS(mk)) return toast(mxLockMsg(mk));
   const r0 = maruOf(pid, mk), cur = (r0 && r0.d) || {}, add = mxPlanDays(p, mk).filter(d => !cur[d]);
   if (!add.length) return toast('予定日は、みんな〇か×が入っています');
   const fut = add.filter(d => mxIsFuture(mk, d));
@@ -4135,6 +4151,7 @@ function mxAllO(pid){
 }
 function mxToggle(v){
   const [pid, d] = v.split('|'), mk = ui.xmonth;
+  if (mxLockedS(mk)) return toast(mxLockMsg(mk));
   commit(() => {
     let r = maruOf(pid, mk);
     if (!r){ r = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(r); }
@@ -4407,6 +4424,104 @@ async function drListFiles(root, onDir){
   }
   return files.sort((a, b) => (b.d || '').localeCompare(a.d || ''));
 }
+// ---- 個人日報を Excel から入れる（本人 2026-12-18「十川さんの個人日報に対象者が出てこない」：日報Excelを取り込んでいない施術者の患者は nippoOn=false）
+// 各施術者のフォルダの「■個人日報」の Excel（新しい3か月分）から、傷病名・所見・目標・施術方針を、空いている所だけ入れて「個人日報を作る」にする。
+// 施術日・コメントが入っている月は、その月の日報としても入れる（空の月は入れない＝アプリで作る）。Excel は変更しない。
+const niRDate = n => { const m = /R\s*(\d+)\s*[.．]\s*(\d+)/.exec(z2h(n)); return m ? (2018 + +m[1]) + '-' + String(+m[2]).padStart(2, '0') : ''; };
+async function niListFiles(root, onDir){
+  const out = [];
+  for await (const [n, h] of root.entries()){
+    if (h.kind !== 'directory' || !/⇔/.test(n)) continue;
+    onDir && onDir(n); const tag = n.replace(/^（セリオ）⇔\d*\s*/, ''), mine = [];
+    const walk = async (dir, path, depth) => { for await (const [m, x] of dir.entries()){
+      if (x.kind === 'directory'){ if (depth < 3 && !/^\./.test(m)) await walk(x, path + '/' + m, depth + 1); continue; }
+      if (/個人日報.*\.xlsx$/i.test(m) && !/^~\$/.test(m) && niRDate(m)) mine.push({ h:x, path:path + '/' + m, name:m, tag, d:niRDate(m) }); } };
+    await walk(h, n, 1);
+    out.push(...mine.sort((a, b) => b.d.localeCompare(a.d)).slice(0, 3));
+  }
+  return out;
+}
+function niParse(sheets, file){
+  const cl = v => String(v ?? '').replace(/　+$/g, '').trim(), num = v => { const m = z2h(v).match(/\d+/); return m ? +m[0] : null; }, out = [];
+  for (const sh of sheets){
+    const c = sh.cells, name = cl(c.C4);
+    if (!name || /^(日報|コメント|目標|様子)/.test(sh.name)) continue;
+    const mm = num(c.H1) || num(c.I1), month = mm ? (2018 + (num(c.E1) || 8)) + '-' + String(mm).padStart(2, '0') : file.d;
+    const isCm = /今月のご様子/.test(c.A43 || '') || !!c.B44 || !!c.A44 || String(c.A43 || '').length > 20;
+    let yosu = cl(c.B44 || c.A44 || ''); if (!yosu && c.A43 && !/今月のご様子/.test(c.A43)) yosu = cl(c.A43);
+    const chk = (col, rows) => { const i = rows.findIndex(r => /☑/.test(c[col + r] || '')); return i < 0 ? 0 : i; };
+    const dateOf = v => { if (!v) return null; if (/^\d+(\.\d+)?$/.test(v) && +v > 20000) return new Date(Date.UTC(1899, 11, 30) + (+v) * 864e5).getUTCDate(); const m = z2h(v).match(/(\d+)\s*[\/／月]\s*(\d+)/); return m ? +m[2] : null; };
+    out.push({ name, key:karteKey(name), month, file, sheet:sh.name, caremane:!!isCm,
+      disease:cl(c.I4).split(/[ 　]{2,}/).map(x => x.trim()).filter(Boolean).join('・'),
+      findings:{ jikaku:cl(c.Q4), taikan:cl(c.Q5), rUpper:cl(c.Q6), lUpper:cl(c.Q7), rLower:cl(c.Q8), lLower:cl(c.Q9) },
+      goal:cl(c.C11), policy:cl(c.C13),
+      days:['B21', 'B22', 'B23'].map(k => dateOf(c[k])), comments:['C21', 'C22', 'C23'].map(k => cl(c[k])), other:cl(c.C26) || '症状変化なし',
+      plan:chk('A', [36, 37, 38]), change:chk('K', [36, 37, 38, 39, 40]), next:chk('S', [36, 37, 38]), yosu });
+  }
+  return out;
+}
+async function nippoImport(){
+  let root = Staff.state === 'on' && Staff.root ? Staff.root : null;
+  if (!root){
+    if (!window.showDirectoryPicker) return alert('「⚙ 詳細設定」→「施術者とのやりとり」で Dropbox のフォルダを選んでから使ってください。');
+    if (!confirm('Dropbox の一番上のフォルダ（「（セリオ）⇔1関口」などが入っているフォルダ）を選んでください。')) return;
+    try { root = await showDirectoryPicker({ mode:'read' }); } catch(e){ return; }
+  }
+  openDialog('個人日報をExcelから入れる', '<div style="width:min(520px,90vw)" id="ni_prog">施術者のフォルダを探しています…</div>', '<span class="spacer"></span><button data-close>やめる</button>');
+  const prog = t => { const el = $('#ni_prog'); if (el) el.textContent = t; };
+  let files;
+  try { files = await niListFiles(root, n => prog(n + ' を探しています…')); } catch(e){ return prog('読めませんでした：' + fsErrMsg(e)); }
+  if (!files.length) return prog('「個人日報」の Excel が見つかりませんでした。Dropbox の一番上のフォルダを選んでいるか確かめてください。');
+  const pts = S.patients.filter(p => p.active !== false), keys = new Set(pts.map(p => karteKey(p.name))), recs = new Map(), bad = [];
+  for (let i = 0; i < files.length; i++){
+    if (!dlg.open) return;
+    prog('読んでいます… ' + (i + 1) + ' / ' + files.length + '　' + files[i].name);
+    try { const fl = await fsRetry(() => files[i].h.getFile());
+      for (const r of niParse(await readXlsx(await fl.arrayBuffer()), files[i])) if (keys.has(r.key)) (recs.get(r.key) || recs.set(r.key, []).get(r.key)).push(r);
+    } catch(e){ bad.push(files[i].name); }
+  }
+  const list = [];
+  for (const p of pts){
+    const th = sp(p.therapist), rs = (recs.get(karteKey(p.name)) || []).sort((a, b) => (sp(b.file.tag) === th) - (sp(a.file.tag) === th) || b.month.localeCompare(a.month));
+    if (!rs.length) continue;
+    const top = rs[0], fill = {}, f0 = p.findings || {};
+    if (!p.nippoOn){ fill.nippoOn = true; fill.caremane = top.caremane; }
+    for (const k of ['disease', 'goal', 'policy']) if (!String(p[k] || '').trim() && top[k]) fill[k] = top[k];
+    const fd = {}; for (const [k, v] of Object.entries(top.findings)) if (v && !String(f0[k] || '').trim()) fd[k] = v;
+    if (Object.keys(fd).length) fill.findings = fd;
+    // 施術日かコメントが入っている月は、その月の日報としても入れる（アプリにまだない月だけ。同じ月は施術者のフォルダの物を優先）
+    const reps = [], seen = new Set();
+    for (const r of rs){ if (seen.has(r.month) || nippoOf(p.id, r.month)) continue; if (!r.days.some(Boolean) && !r.comments.some(Boolean)) continue; seen.add(r.month); reps.push(r); }
+    if (!Object.keys(fill).length && !reps.length) continue;
+    list.push({ p, top, fill, reps });
+  }
+  const what = x => [x.fill.nippoOn ? '個人日報を作る' + (x.fill.caremane ? '（ケアマネ提出あり）' : '') : '', x.fill.disease ? '傷病名' : '', x.fill.findings ? '所見' : '', x.fill.goal ? '目標' : '', x.fill.policy ? '施術方針' : '',
+    x.reps.length ? x.reps.map(r => +r.month.slice(5) + '月').join('・') + 'の日報' : ''].filter(Boolean).join('、');
+  const tr = (x, i) => '<tr><td><input type="checkbox" data-nii="' + i + '" checked></td><td><b>' + esc(x.p.name) + '</b><div class="hint">' + esc(x.p.facility || '') + '・' + esc(sp(x.p.therapist) || '') + '</div></td>'
+    + '<td>' + esc(what(x)) + '</td><td class="hint">' + esc(x.top.file.name) + (sp(x.top.name) !== sp(x.p.name) ? '<div>Excelでは「' + esc(x.top.name) + '」</div>' : '') + '</td></tr>';
+  const noRep = list.filter(x => x.fill.nippoOn && !x.reps.length).length;
+  openDialog('個人日報をExcelから入れる', '<div style="width:min(900px,94vw)">'
+    + '<div class="hint">読んだ Excel：' + files.length + 'ファイル（Excelは変更しません）。✓の付いた人の、<b>空いている項目だけ</b>入れます。すでに入っている項目はそのままです。</div>'
+    + (list.length ? '<table class="list" style="margin-top:8px"><thead><tr><th></th><th>患者</th><th>入れるもの</th><th>読んだ Excel</th></tr></thead><tbody>' + list.map(tr).join('') + '</tbody></table>' : '<b style="display:block;margin-top:8px">入れるものはありませんでした（もう入っています）。</b>')
+    + (noRep ? '<div class="hint" style="margin-top:8px">' + noRep + '名は、Excel に施術日・コメントが入っていなかったので、日報はアプリで作ります（傷病名・所見・目標などは入れた内容を使います）。</div>' : '')
+    + (bad.length ? '<div class="hint" style="margin-top:6px">読めなかったファイル：' + bad.map(esc).join('、') + '</div>' : '')
+    + '</div>', '<span class="spacer"></span><button data-close>キャンセル</button>' + (list.length ? '<button class="primary" id="nii_ok">入れる</button>' : ''));
+  const ok = $('#nii_ok'); if (!ok) return;
+  ok.onclick = () => {
+    const pick = list.filter((x, i) => (dlg.querySelector('[data-nii="' + i + '"]') || {}).checked);
+    commit(() => {
+      for (const x of pick){
+        const q = S.patients.find(y => y.id === x.p.id); if (!q) continue;
+        const { findings, ...rest } = x.fill; Object.assign(q, rest); if (findings) q.findings = { ...(q.findings || {}), ...findings };
+        for (const r of x.reps) if (!nippoOf(q.id, r.month)) S.nippo.push({ id:'n:' + q.id + ':' + r.month, pid:q.id, month:r.month, days:r.days, comments:r.comments, other:r.other, plan:r.plan, change:r.change, next:r.next, caremane:r.caremane, yosu:r.yosu, ans:null,
+          snap:{ facility:q.facility, therapist:q.therapist, disease:r.disease || q.disease, findings:{ ...(q.findings || {}), ...Object.fromEntries(Object.entries(r.findings).filter(([, v]) => v)) }, sitesLabel:q.sitesLabel || sitesLabel(q.sites), sites:(q.sites || SITES).slice(), goal:r.goal || q.goal, policy:r.policy || q.policy },
+          source:'Excel ' + r.file.path + ' / ' + r.sheet });
+      }
+    }, pick.length ? pick.length + '名に、個人日報の Excel から入れました' : 'そのままです');
+    dlg.close();
+  };
+}
+
 async function doctorImport(){
   let root = Staff.state === 'on' && Staff.root ? Staff.root : null;
   if (!root){
@@ -4484,6 +4599,7 @@ async function doctorImport(){
   };
 }
 async function mxImportFile(file){
+  if (mxLockedS(ui.xmonth)) return alert(mxLockMsg(ui.xmonth));
   if (!file) return;
   try { openMaruImport(parseMaruSheet(await readXlsx(await file.arrayBuffer()), file.name), file.name); }
   catch(e){ console.error(e); alert('読み込めませんでした：' + e.message); }
@@ -4828,7 +4944,7 @@ const ACT = {
   dPrintMonth: () => doPrint(S.doctor.filter(d => P.get(d.pid) && (!ui.fT || sp(P.get(d.pid).therapist) === ui.fT) && (d.consentFor ? deadlineMonth(d.consentFor) === ui.dmonth : (d.date || '').slice(0, 7) === ui.dmonth)).map(doctorHTML).join('')),
   dList: () => doPrint(doctorListHTML(ui.dmonth)),
   subOn: v => setSubmit(STAFF || ui.pT, v, true),
-  subOff: v => setSubmit(STAFF || ui.pT, v, false),
+  subOff: v => STAFF ? toast('提出済みの解除は事務所でします。事務所に連絡してください。') : setSubmit(ui.pT, v, false),
   subOnT: v => { const [th, mk] = v.split('|'); setSubmit(th, mk, true); },
   subOffT: v => { const [th, mk] = v.split('|'); setSubmit(th, mk, false); },
   pPick: v => { ui.pT = v; render(); },
@@ -4864,7 +4980,7 @@ const ACT = {
   msgUndoEnd: v => unEnd(v),
   thUnify: v => thUnify(v), pRestore: () => openRestore(), pRestoreGo: v => restorePatient(v), pMerge: v => openMerge(v),
   xGo: v => { ui.xT = v; saveUi(); render(); window.scrollTo(0, 0); },
-  xKarte: () => karteImport(), xFacNo: () => facNoImport(), dImport: () => doctorImport(),
+  xKarte: () => karteImport(), xFacNo: () => facNoImport(), dImport: () => doctorImport(), nImport: () => nippoImport(),
   xDbFile: async v => { const x = MXF[+v]; if (!x) return; try { const file = await x.h.getFile(); dlg.close(); mxImportFile(file); } catch(e){ alert('読めませんでした：' + e.message); } },
   pNew: () => openPatient(null),
   pEdit: v => openPatient(v),
@@ -4875,6 +4991,7 @@ const ACT = {
   offAdd: () => commit(() => S.offices.push({ id:uid('o'), label:'新しい施術所', name:'', addr:'', tel:'', email:'' }), '追加しました'),
   resetSeed: () => { if (confirm('Excelから取り込んだ最初の状態に戻します。これまでの入力はすべて消えます（バックアップは残ります）。よろしいですか？')) AutoBk.write('復元前').catch(() => {}).then(() => replaceData(fromSeed(), '最初の状態に戻しました')); },
 };
+
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t){ ui.tab = t.dataset.tab; render(); return; }
   const a = e.target.closest('[data-act]'); if (a && ACT[a.dataset.act]) ACT[a.dataset.act](a.dataset.v);
