@@ -577,7 +577,7 @@ const DAYS = ['月','火','水','木','金','土','日'];
    施術者用は tools/施術者用を作る.js で作る。事務所のアプリが送った「その人の予定・患者・休みだけ」を読み、見るだけ（書き換えない） */
 const ROLE = 'office';
 const VIEW = true;   // 事務所スタッフ用スマホ：見るだけ（書き込まない）
-const VIEW_TABS = ['now', 'therapist', 'day', 'facility', 'offs'];
+const VIEW_TABS = ['now', 'therapist', 'facility', 'offs'];   // 曜日タブは施術者タブと同じ内容なので外した（本人 2026-12-18）
 const STAFF = ROLE.startsWith('staff:') ? ROLE.slice(6) : '';
 const STAFF_TABS = ['therapist', 'facility', 'offs', 'settings'];
 const STORE_KEY = STAFF ? 'serio-route-staff-' + STAFF : 'serio-route-v1';
