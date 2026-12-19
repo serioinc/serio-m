@@ -786,6 +786,21 @@ const COLLS = ['patients','nippo','doctor','maru','subm','offreq','jc','payreq',
 const LISTS = ['offices','commentList','goalList','yosuExamples','clinic','consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix'];
 const OFFICE_LISTS = ['consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix'];   // 事務所だけの記録（施術者には送らない）
 const bare = o => { const { u, ...r } = o; return JSON.stringify(r); };
+/* 問診シートは、事務所（基本情報）と施術者（測定）が同じ1枚を書くので、1枚まるごとではなく項目ごとに新しい方を残す。
+   fu＝項目ごとの直した時刻（例：name、rom.sh1）。施術者のスマホが圏外のあいだに事務所が開いたり直したりしても、測定値が消えない */
+const MON_SUB = ['rom', 'jn', 'mk'];
+function monFlat(o){ const r = {}; for (const [k, v] of Object.entries(o)){ if (k === 'id' || k === 'u' || k === 'fu') continue;
+  if (MON_SUB.includes(k)) for (const [j, w] of Object.entries(v || {})) r[k + '.' + j] = JSON.stringify(w); else r[k] = JSON.stringify(v); } return r; }
+const monCanon = o => JSON.stringify([o.u || 0, Object.entries(monFlat(o)).sort(), Object.entries(o.fu || {}).sort()]);
+function monStamp(a, b, now){ const x = monFlat(a), y = monFlat(b); a.fu = { ...(b.fu || {}) }; for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (x[k] !== y[k]) a.fu[k] = now; }
+function monMerge(a, b){
+  if (monCanon(a) === monCanon(b)) return a;
+  const n = (b.u || 0) > (a.u || 0) ? b : a, o = n === a ? b : a, out = clone(n), fn = n.fu || {}, fo = o.fu || {}; out.fu = { ...fn };
+  for (const k of Object.keys(fo)){ if (fo[k] <= (fn[k] || 0)) continue; out.fu[k] = fo[k];
+    const i = k.indexOf('.'), p = i < 0 ? '' : k.slice(0, i), j = i < 0 ? k : k.slice(i + 1), src = p ? o[p] || {} : o, dst = p ? (out[p] ||= {}) : out;
+    if (src[j] === undefined) delete dst[j]; else dst[j] = clone(src[j]); }
+  return monCanon(out) === monCanon(a) ? a : out;   // 中身が同じなら手元の物をそのまま使う（保存のくり返しを防ぐ）
+}
 function diffAndStamp(before){
   const now = Date.now(), changes = [];
   S.deleted = { ...(before.deleted||{}), ...(S.deleted||{}) };
@@ -793,7 +808,7 @@ function diffAndStamp(before){
   for (const c of COLLS){
     const bm = new Map((before[c]||[]).map(x => [x.id, x])), am = new Map(S[c].map(x => [x.id, x]));
     for (const [id, a] of am){ const b = bm.get(id);
-      if (!b || bare(b) !== bare(a)){ a.u = now; delete S.deleted[id]; changes.push({ c, id, before: b ? clone(b) : null }); } }
+      if (!b || bare(b) !== bare(a)){ a.u = now; if (b && c === 'mon') monStamp(a, b, now); delete S.deleted[id]; changes.push({ c, id, before: b ? clone(b) : null }); } }
     for (const [id, b] of bm) if (!am.has(id)){ S.deleted[id] = now; changes.push({ c, id, before: clone(b) }); }
   }
   for (const l of LISTS) if (JSON.stringify(before[l]) !== JSON.stringify(S[l])){ S.listU[l] = now; changes.push({ l, before: clone(before[l] ?? null) }); }
@@ -829,7 +844,7 @@ function mergeData(a, b){
     // 並び順は a（手元）の順を保ち、b にしかない物は後ろに足す（b の順にすると、施術者2人分を合わせるたびに順番が入れ替わり、
     // 「変わった」と見なされて保存・描き直しが止まらなくなった。2026-12-18）。同じ時刻なら a を使う（前と同じ）
     for (const x of (a[c]||[])) m.set(x.id, x);
-    for (const x of (b[c]||[])){ const cur = m.get(x.id); if (!cur || (x.u||0) > (cur.u||0)) m.set(x.id, x); }
+    for (const x of (b[c]||[])){ const cur = m.get(x.id); if (cur && c === 'mon') m.set(x.id, monMerge(cur, x)); else if (!cur || (x.u||0) > (cur.u||0)) m.set(x.id, x); }
     out[c] = [...m.values()].filter(x => alive(x.id, x.u)).map(clone);
   }
   out.listU = {};
@@ -1119,7 +1134,7 @@ const Staff = {
   // この施術者のフォルダに置く分（担当の患者と、その日報・報告書だけ）
   subsetFor(f, prev){
     const ps = S.patients.filter(p => this.folderOf(p) === f), ids = new Set(ps.map(p => p.id));
-    const out = { patients:byId(ps), nippo:byId(S.nippo.filter(n => ids.has(n.pid))), doctor:byId(S.doctor.filter(d => ids.has(d.pid))), maru:byId(S.maru.filter(x => ids.has(x.pid))), subm:byId(S.subm.filter(x => x.th === f.name)), offreq:byId(S.offreq.filter(x => x.th === f.name)), jc:byId(S.jc.filter(x => x.th === f.name)), payreq:byId(S.payreq.filter(x => x.th === f.name)), mon:byId(S.mon.filter(x => x.th === f.name)) };
+    const out = { patients:byId(ps), nippo:byId(S.nippo.filter(n => ids.has(n.pid))), doctor:byId(S.doctor.filter(d => ids.has(d.pid))), maru:byId(S.maru.filter(x => ids.has(x.pid))), subm:byId(S.subm.filter(x => x.th === f.name)), offreq:byId(S.offreq.filter(x => x.th === f.name)), jc:byId(S.jc.filter(x => x.th === f.name)), payreq:byId(S.payreq.filter(x => x.th === f.name)), mon:byId(S.mon.filter(x => x.th === f.name && !monDraft(x))) };
     out.payMine = this.payMineFor(f, ps);
     out.routeMine = this.routeMineFor(f) || (prev && prev.routeMine) || null;
     for (const l of LISTS) if (!OFFICE_LISTS.includes(l)) out[l] = S[l];
@@ -2472,7 +2487,7 @@ function viewOfficeHome(){
     ${card('doctor', '🩺', '医師向け報告書', due ? `締切の人 ${due} 人` : '✅ 締切の人はいません', due)}
     ${card('consent', '📄', '同意書', cn ? `確かめる人 ${cn} 人` : '✅ 確かめる人はいません', cn)}
     ${card('jc', '📋', '事務チェック表', `${+mk.slice(5)}月分　全員の進み具合`)}
-    ${card('mon', '📝', '問診シート（体験会）', (() => { const n = S.mon.filter(x => x.name && !x.st).length; return n ? `患者になるか決まっていない人 ${n} 人` : '施術者が体験会で書いた問診シート'; })())}
+    ${card('mon', '📝', '問診シート（体験会）', (() => { const n = S.mon.filter(x => x.name && !x.st).length, dr = S.mon.filter(x => monDraft(x) && !x.st).length, w = S.mon.filter(monWait).length; if (dr || w) return [dr ? `まだ渡していない下書き ${dr}件` : '', w ? `施術者の記入待ち ${w}件` : ''].filter(Boolean).join('・'); return n ? `患者になるか決まっていない人 ${n} 人` : '施術者が体験会で書いた問診シート'; })())}
     ${card('pay', '💴', '委託費', `${pm}月分の請求　届いた ${req.length} / ${payThs.length} 人${req.length ? `（一致 ${reqOk}）` : ''}`, req.length > reqOk)}
     ${mis || rdN || fix ? go('docs:patients', '⚠', '確認が必要なこと', [rdN ? `ルート表と書類のちがい ${rdN} 件` : '', mis ? `施術所の確認 ${mis} 名` : '', fix ? '名前・担当のゆれ' : ''].filter(Boolean).join('・') + '（詳細設定）', false, 'warn') : ''}
     <div class="hint full" style="text-align:center">細かい設定（患者の登録・歩合率・共有フォルダ・バックアップなど）は、上の「⚙ 詳細設定」から入ります。</div></div>`;
@@ -2489,7 +2504,7 @@ function viewHome(){
     ${(() => { if (!S.payMine || S.payMine.man) return ''; const mk = payStaffMonth(), q = payReq(mk);
       return card('pay', '💴', '委託費の請求', q && q.sub ? `${+mk.slice(5)}月分　✅ 事務所に提出しました（${mdS(q.sub.at)}）` : `${+mk.slice(5)}月分　請求書を作って事務所に提出します`, !(q && q.sub)); })()}
     ${card('jc', '📋', '事務チェック表', jcHomeSub(), jcHomeTodo())}
-    ${card('mon', '🩺', '問診シート（体験会）', '体験会のときに書いて、事務所に送ります')}
+    ${(() => { const n = S.mon.filter(monWait).length; return card('mon', '🩺', '問診シート（体験会）', n ? `📨 事務所から ${n}件 届いています（未記入）` : '体験会のときに書いて、事務所に送ります', n); })()}
     ${card('offreq', '✉', '休みの連絡', (() => { const n = S.offreq.filter(r => r.th === STAFF && !r.done && !r.cancel).length; return n ? `事務所の確認待ち ${n} 件` : '休む日と振替を事務所に送ります'; })())}
     <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。新しい担当の方が出ていないときや、担当の患者さんがちがうときは、事務所に連絡してください。</div>
     <div style="margin-top:18px">${submitCard()}</div></div>`;   // 提出のボタンは一番下（本人 2026-12-18）
@@ -3306,6 +3321,27 @@ const MON_MAHI = ['躯幹', '右上肢', '左上肢', '右下肢', '左下肢'];
 const MON_WALK = ['自立歩行', '杖＆歩行器', '車椅子', '寝たきり'];
 const monIns = m => m.kind === 'fac' ? ['一般', '生保'] : ['後期高齢', '国保', '社保'];
 const monOf = id => S.mon.find(x => x.id === id);
+/* 作り方は2通り（本人 2026-12-19）：①施術者が自分のアプリで作る　②事務所が基本情報を入れて「施術者に渡す」→施術者が測定などを書く
+   by:'office'＝事務所で作った　given＝渡した日（渡すまで施術者には送らない）　wrote＝施術者がはじめて書いた日 */
+const monDraft = m => m.by === 'office' && !m.given;
+const monWait = m => m.by === 'office' && !!m.given && !m.wrote && !m.st;   // 渡したが、施術者がまだ書いていない
+const monHasApp = th => Staff.state === 'on' ? !!(Staff.list.find(f => f.name === th) || {}).sub : null;   // null＝つながっていないので分からない
+function monGive(id){
+  const m = monOf(id); if (!m) return;
+  if (!m.name) return alert('氏名を入れてください');
+  if (!m.th) return alert('渡す施術者を選んでください');
+  if (m.kind === 'fac' && !m.fac && !confirm('施設名が入っていません。このまま渡しますか？')) return;
+  const app = monHasApp(m.th), give = msg => commit(() => { const x = monOf(id); x.given = todayStr(); }, msg);
+  if (app === false){ if (!confirm(m.th + 'さんはまだアプリを使っていないので、アプリには届きません。\n印刷して渡しますか？')) return; give('渡した日を記録しました'); return doPrint(monPrintDoc(monOf(id))); }
+  if (!confirm(m.name + ' 様の問診シートを、' + m.th + 'さんのアプリに送りますか？')) return;
+  give(app ? m.th + 'さんに渡しました' : '渡す準備ができました。施術者のフォルダにつながると届きます');
+}
+function monGiveCard(m){
+  if (STAFF) return m.by === 'office' ? '<div class="card" style="border-color:var(--accent);background:#f5fbff">📨 <b>事務所から届いた問診シートです。</b>基本情報は事務所で入れてあります。ちがう所は直して、測定などの続きを書いてください。</div>' : '';
+  if (m.by !== 'office' || m.st) return '';
+  if (!m.given) return '<div class="card" style="border-color:var(--accent);background:#f5fbff"><b>① 基本情報を入れる　② 施術者に渡す</b><div class="hint" style="margin:4px 0 8px">分かる所だけで大丈夫です。可動域の測定から下は、施術者が書きます。「渡す」を押すまで、施術者には見えません。</div><button class="primary" data-act="monGive" data-v="' + m.id + '">📨 ' + (m.th ? esc(m.th) + 'さん' : '施術者') + 'に渡す</button></div>';
+  return '<div class="card" style="border-color:var(--ok)">✓ ' + mdS(m.given) + ' に ' + esc(m.th) + 'さんに渡しました　' + (m.wrote ? '<span class="tag ok">' + mdS(m.wrote) + ' 施術者が記入</span>' : '<span class="tag warn">施術者の記入待ち</span>') + (monHasApp(m.th) === false ? '<div class="hint">' + esc(m.th) + 'さんはアプリを使っていないので、印刷して渡してください。</div>' : '<div class="hint">このあと事務所で直した所も、自動で施術者に届きます。</div>') + '</div>';
+}
 const monNum = v => { const t = z2h(String(v ?? '')).replace(/[°度\s]/g, '').replace(/[－ー−]/g, '-'); return /^-?\d+(\.\d+)?$/.test(t) ? +t : null; };
 const monYear = m => { const e = ERAS.find(([n]) => n === m.era), y = (m.birth || [])[0]; return e && y ? e[1] + +y : null; };
 function monAge(m){ const y = monYear(m), [, mo, d] = m.birth || []; if (!y || !mo || !d) return ''; const t = new Date(m.date ? m.date + 'T00:00' : Date.now());
@@ -3313,7 +3349,7 @@ function monAge(m){ const y = monYear(m), [, mo, d] = m.birth || []; if (!y || !
 const monTitle = m => (m.kind === 'fac' ? '施設用 ' : '') + '問診';
 function monNew(th){
   const id = uid('mon'), m = { id, th:th || STAFF || '', date:todayStr(), kind:'fac', fac:'', name:'', kana:'', era:'昭和', birth:[null, null, null], ins:'', insName:'', caremane:'', sign:'', walk:'', live:'', talk:'', will:'',
-    disease:'', rom:{}, jn:{}, mahi:[], mk:{}, note:'', plan:'', st:'', pid:'', seen:STAFF ? '' : todayStr() };
+    disease:'', rom:{}, jn:{}, mahi:[], mk:{}, note:'', plan:'', st:'', pid:'', seen:STAFF ? '' : todayStr(), by:STAFF ? 'staff' : 'office', given:'', wrote:'' };
   commit(() => S.mon.push(m), '新しい問診シートを作りました');
   ui.monId = id; ui.tab = 'mon'; render(); window.scrollTo(0, 0);
 }
@@ -3361,8 +3397,8 @@ function viewMon(){
   const m = ui.monId && monOf(ui.monId);
   if (m) return monForm(m);
   ui.monId = '';
-  const list = S.mon.filter(x => STAFF ? true : (!ui.monT || x.th === ui.monT)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.u || 0) - (a.u || 0));
-  const stTag = x => x.st === 'patient' ? '<span class="tag ok">患者になりました</span>' : x.st === 'no' ? '<span class="tag">見送り</span>' : '<span class="tag warn">体験会</span>';
+  const list = S.mon.filter(x => STAFF ? true : (!ui.monT || x.th === ui.monT)).sort((a, b) => (STAFF ? monWait(b) - monWait(a) : 0) || (b.date || '').localeCompare(a.date || '') || (b.u || 0) - (a.u || 0));
+  const stTag = x => x.st === 'patient' ? '<span class="tag ok">患者になりました</span>' : x.st === 'no' ? '<span class="tag">見送り</span>' : monDraft(x) ? '<span class="tag">下書き（まだ渡していません）</span>' : monWait(x) ? (STAFF ? '<span class="tag warn">📨 事務所から・未記入</span>' : '<span class="tag warn">渡し済み・記入待ち</span>') : '<span class="tag warn">体験会</span>';
   const row = x => `<tr class="${x.st === 'no' ? 'muted' : ''}"><td>${x.date ? mdS(x.date) : ''}</td>${STAFF ? '' : `<td>${esc(x.th)}</td>`}<td><b>${esc(x.name) || '<span class="hint">（名前がまだ）</span>'}</b>${x.kana ? `<div class="hint">${esc(x.kana)}</div>` : ''}</td>
     <td>${esc(x.kind === 'fac' ? x.fac : '個人')}</td><td class="c">${monAge(x) !== '' ? monAge(x) + '歳' : ''}</td><td>${stTag(x)}${!STAFF && !x.seen ? ' <span class="tag warn">新着</span>' : ''}</td>
     <td class="act" style="white-space:nowrap"><button class="small primary" data-act="monOpen" data-v="${x.id}">開く</button> <button class="small" data-act="monPrint" data-v="${x.id}">印刷</button>
@@ -3371,7 +3407,7 @@ function viewMon(){
   return `${STAFF ? connectNote() : ''}<div class="toolbar"><b style="font-size:17px">問診シート（体験会）</b><span class="spacer"></span>
       ${STAFF ? '' : `<select data-mont=""><option value="">施術者：全員</option>${ths.map(t => `<option ${t === ui.monT ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}
       <button class="primary" data-act="monNew">＋ 新しい問診シート</button></div>
-    <div class="hint" style="margin-bottom:8px">体験会のときに書いてください。書いた内容は自動で保存され、${STAFF ? '事務所に届きます' : '施術者のアプリにも届きます'}。患者になるかどうか決まっていなくても作ります。</div>
+    <div class="hint" style="margin-bottom:8px">${STAFF ? '体験会のときに書いてください。「📨 事務所から」は、事務所が基本情報を入れてくれたシートです。自分で作るときは「＋ 新しい問診シート」を押します。書いた内容は自動で保存され、事務所に届きます。' : '施術者が自分のアプリで作るほか、ここで基本情報を入れて「施術者に渡す」こともできます（「＋ 新しい問診シート」）。施術者が書いた内容は自動で届きます。'}患者になるかどうか決まっていなくても作ります。</div>
     <table class="list"><thead><tr><th>日付</th>${STAFF ? '' : '<th>施術者</th>'}<th>氏名</th><th>施設名</th><th>年齢</th><th>状態</th><th></th></tr></thead>
     <tbody>${list.map(row).join('') || `<tr><td colspan="7" class="hint">まだありません。「＋ 新しい問診シート」から作ります。</td></tr>`}</tbody></table>`;
 }
@@ -3387,11 +3423,12 @@ function monForm(m){
   const age = monAge(m), ins = monIns(m);
   return `<div class="toolbar"><button data-act="monBack">◀ 一覧にもどる</button><span class="spacer"></span><button data-act="monPrint" data-v="${m.id}">🖨 印刷</button>
       ${!STAFF && m.st !== 'patient' ? `<button data-act="monNo" data-v="${m.id}">${m.st === 'no' ? '見送りを取り消す' : '見送り（患者にならなかった）'}</button><button class="primary" data-act="monToP" data-v="${m.id}">患者にする</button>` : ''}</div>
+    ${monGiveCard(m)}
     ${m.st === 'patient' ? `<div class="card" style="border-color:var(--ok)">✓ 患者になりました${P.get(m.pid) ? `（<b class="pname" data-act="pView" data-v="${m.pid}">${esc(P.get(m.pid).name)}</b>）` : ''}</div>` : ''}
     <div class="card mon-f"><h3 style="margin:0 0 8px">${monTitle(m)}</h3>
     <div class="form">
       <label>日付</label><input type="date" data-mon="date" value="${esc(m.date || '')}">
-      <label>施術者</label>${STAFF ? `<div>${esc(m.th)}</div>` : `<select data-mon="th">${[...new Set([m.th, ...mxThList()].filter(Boolean))].map(t => `<option ${t === m.th ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}
+      <label>施術者</label>${STAFF ? `<div>${esc(m.th)}</div>` : `<select data-mon="th">${m.th ? '' : '<option value="" selected>（選んでください）</option>'}${[...new Set([m.th, ...mxThList()].filter(Boolean))].map(t => `<option ${t === m.th ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}
       <label>場所</label><div class="chips"><button type="button" class="chip ${m.kind === 'fac' ? 'on' : ''}" data-act="monSet" data-v="kind|fac">施設</button><button type="button" class="chip ${m.kind === 'home' ? 'on' : ''}" data-act="monSet" data-v="kind|home">個人宅</button></div>
       ${m.kind === 'fac' ? `<label>施設名</label>${inp('fac', '例）〇〇ホーム')}` : ''}
       <label>氏名</label>${inp('name', '例）山田 太郎')}
@@ -3416,9 +3453,9 @@ function monForm(m){
       <button class="primary" data-act="monAuto">✨ 自動で文を作る</button></div>
       <textarea data-mon="plan" rows="5" style="width:100%;margin-top:6px;font-size:15px">${esc(m.plan || '')}</textarea>
       <div class="hint">可動域（参考角度よりはっきり小さい所・赤の所）、筋麻痺・筋萎縮、傷病名、備考の「痛み」から、文のたたき台を作ります。読み直して直してください。</div></div>
-    <div class="toolbar"><button data-act="monBack">◀ 一覧にもどる</button><span class="spacer"></span>${m.st === 'patient' ? '' : `<button class="small danger" data-act="monDel" data-v="${m.id}">この問診シートを消す</button>`}</div>`;
+    <div class="toolbar"><button data-act="monBack">◀ 一覧にもどる</button><span class="spacer"></span>${m.st === 'patient' || (STAFF && m.by === 'office') ? '' : `<button class="small danger" data-act="monDel" data-v="${m.id}">この問診シートを消す</button>`}</div>`;
 }
-function monUpd(fn, msg, noRender){ const id = ui.monId; commit(() => { const m = monOf(id); if (m) fn(m); }, msg || '', noRender ? { noRender:true } : undefined); }
+function monUpd(fn, msg, noRender){ const id = ui.monId; commit(() => { const m = monOf(id); if (m){ fn(m); if (STAFF && m.by === 'office' && !m.wrote){ m.wrote = todayStr(); m.seen = ''; } } }, msg || '', noRender ? { noRender:true } : undefined); }
 /* ---- 印刷（Excelの問診シートと同じ形） ---- */
 function monPrintDoc(m){
   const circ = (opts, v) => opts.map(o => o === v ? `<span class="mp-c">${esc(o)}</span>` : esc(o)).join('　・　');
@@ -5107,6 +5144,7 @@ const ACT = {
   monMk: v => monUpd(m => { m.mk = { ...(m.mk || {}), [v]:!(m.mk || {})[v] }; }),
   monAuto: () => { const m = monOf(ui.monId); if (!m) return; const t = monPlan(m); if (m.plan && m.plan.trim() && m.plan.trim() !== t && !confirm('今書いてある施術計画を、自動で作った文に置きかえますか？')) return; monUpd(x => { x.plan = t; }, '施術計画の文を作りました（読み直して直してください）'); },
   monPrint: v => { const m = monOf(v); if (m) doPrint(monPrintDoc(m)); },
+  monGive: v => monGive(v),
   monToP: v => monToPatient(v),
   monNo: v => commit(() => { const m = monOf(v); if (m) m.st = m.st === 'no' ? '' : 'no'; }, '保存しました'),
   monSeen: v => commit(() => { const m = monOf(v); if (m) m.seen = todayStr(); }),
@@ -5140,7 +5178,7 @@ document.addEventListener('click', e => {
 $('#main').addEventListener('change', e => {
   const el = e.target;
   const monAgeShow = () => { const m = monOf(ui.monId), a = m ? monAge(m) : ''; if ($('#monAge')) $('#monAge').textContent = a !== '' ? '（' + a + '歳）' : ''; };
-  if (el.dataset.mon){ const k = el.dataset.mon, v = el.tagName === 'SELECT' || el.type === 'date' ? el.value : el.value.trim(); monUpd(m => { m[k] = v; }, '', true); monAgeShow(); return; }
+  if (el.dataset.mon){ const k = el.dataset.mon, v = el.tagName === 'SELECT' || el.type === 'date' ? el.value : el.value.trim(); monUpd(m => { m[k] = v; }, '', k !== 'th'); monAgeShow(); return; }
   if (el.dataset.monb !== undefined){ const i = +el.dataset.monb, v = el.value ? +el.value : null; monUpd(m => { const b = [...(m.birth || [null, null, null])]; b[i] = v; m.birth = b; }, '', true); monAgeShow(); return; }
   if (el.dataset.monr){ const [k, sd] = el.dataset.monr.split('|'), v = /^[xXｘＸ×✕〆／/〼]$/.test(el.value.trim()) ? '〼' : el.value.trim(); el.value = v; monUpd(m => { m.rom = { ...(m.rom || {}) }; m.rom[k] = { ...(m.rom[k] || {}), [sd]:v }; }, '', true); return; }
   if (el.dataset.monj){ const j = el.dataset.monj, v = el.value.trim(); monUpd(m => { m.jn = { ...(m.jn || {}), [j]:v }; }, '', true); return; }
