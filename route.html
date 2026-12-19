@@ -1022,10 +1022,10 @@ function staffSubset(t, folder){
 function staffCalendars(t){
   const cur = monthKey(new Date()), months = Object.keys(S.calFix || {}).filter(m => m >= cur).sort();
   if (!months.length) return [];
-  const keys = calKeys(), out = [];
+  const out = [];
   const goes = k => k.startsWith('p:') ? S.visits.some(v => v.therapist === t && v.patientId === k.slice(2))
     : S.visits.some(v => { if (v.therapist !== t) return false; const p = P.get(v.patientId); return p && !isInactive(p) && handoutOf(p.facility) === k.slice(2); });
-  for (const mk of months) for (const k of [...keys.f, ...keys.p]) if (goes(k)){
+  for (const mk of months) for (const k of (ks => [...ks.f, ...ks.p])(calKeys(mk))) if (goes(k)){
     const p = k.startsWith('p:') ? P.get(k.slice(2)) : null;
     out.push({ mk, key:k, title:p ? handoutName(p) : k.slice(2), html:calendarPage(k, mk), fixed:S.calFix[mk].at, asOf:calUpd(k, mk) });
   }
@@ -1088,7 +1088,7 @@ function viewStaffDay(){
     const pv = vs.filter(v => { const p = P.get(v.patientId); return p && !isInactive(p) && placeOf(p) === r.pl && v.start >= r.start && v.end <= r.end; });
     h += `<div class="s-run"><div class="s-time">${fmt(r.start)}<small>〜${fmt(r.end)}</small></div><div class="s-body">
       <div class="s-fac" style="background:${c.bg};color:${c.ink};border-color:${c.bd}">${esc(r.fac)}</div>
-      ${pv.map(v => `<button class="s-pt" data-act="openVisit" data-v="${v.id}"><span>${fmt(v.start)}</span>${esc(P.get(v.patientId).name)} 様</button>`).join('')}</div></div>`;
+      ${pv.map(v => `<button class="s-pt" data-act="openVisit" data-v="${v.id}"><span>${fmt(v.start)}</span>${esc(P.get(v.patientId).name)} 様${finDate(P.get(v.patientId)) ? `<em class="st" style="font-style:normal">${esc(stText(P.get(v.patientId)))}</em>` : ''}</button>`).join('')}</div></div>`;
   });
   const rest = vs.filter(v => isInactive(P.get(v.patientId)));
   const td = todayStr(), up = S.offs.filter(o => (o.to || o.from) >= td).sort((a, b) => a.from < b.from ? -1 : 1).slice(0, 3);
@@ -1130,7 +1130,7 @@ function staffInfo(pid){
   const row = (k, v) => v ? `<label class="k">${k}</label><div>${v}</div>` : '';
   openDialog(esc(p.name) + ' 様', `<div class="form">${row('施設', esc(p.facility))}
     ${row('訪問', visitSummary(p.id).map(x => `${x.days} ${x.time}${VIEW ? '　' + esc(x.therapist) : ''}`).join('<br>') || 'なし')}
-    ${row('状態', esc(p.status))}${row('区分', esc(p.kubun))}${row('種別', esc(p.shubetsu))}${row('保険', esc(p.hoken))}
+    ${row('状態', esc(p.status || (finDate(p) ? stText(p) + '（' + (p.fin.why || '') + '）' : '')))}${row('区分', esc(p.kubun))}${row('種別', esc(p.shubetsu))}${row('保険', esc(p.hoken))}
     ${row('メモ', esc(p.memo))}${row('予定のメモ', notes.map(esc).join('<br>'))}</div>`, '<button data-close>閉じる</button>');
 }
 // 見るだけ（事務所スタッフ用スマホ）：変えるためのボタン・印刷・案内を隠す
@@ -1247,7 +1247,7 @@ function mFacList(f){
     if (!vs.length) continue;
     const ds = mDateOf(d), ths = [...new Set(vs.map(v => v.therapist))];
     body += `<div class="m-sec"><div class="m-dh"><b>${DAYS[d]}曜</b><span>次は ${esc(md(ds))}</span></div>${ths.map(t => mOffsOn(ds, t).length ? `<div class="m-off">🏖 ${esc(t)}さんは${esc(md(ds))}お休み</div>` : '').join('')}
-      ${vs.map(v => { const p = P.get(v.patientId); return `<button class="m-p" data-act="mInfo" data-v="${p.id}"><span class="m-pt">${fmt(v.start)}</span><span class="m-pn">${esc(dispName(p))}</span><span class="m-pw">${esc(v.therapist)}</span><span class="m-go">›</span></button>`; }).join('')}</div>`;
+      ${vs.map(v => { const p = P.get(v.patientId); return `<button class="m-p" data-act="mInfo" data-v="${p.id}"><span class="m-pt">${fmt(v.start)}</span><span class="m-pn">${esc(dispName(p))}${finDate(p) ? '（' + esc(stText(p)) + '）' : ''}</span><span class="m-pw">${esc(v.therapist)}</span><span class="m-go">›</span></button>`; }).join('')}</div>`;
   }
   return body || '<div class="m-empty">この施設の予定はありません</div>';
 }
@@ -1264,7 +1264,7 @@ function mViewNow(){
   const head = `<h2 class="m-h">${esc(md(ds))} ${fmt(mins)} 現在</h2>`;
   if (d > 5) return head + '<div class="m-empty">日曜日は予定がありません</div>';
   const cards = therapistNames().map(t => {
-    const vs = visitsOf(v => v.therapist === t && v.day === d).filter(v => { const p = P.get(v.patientId); return p && !isInactive(p); });
+    const vs = visitsOf(v => v.therapist === t && v.day === d).filter(v => { const p = P.get(v.patientId); return p && !isInactive(p) && !(finDate(p) && finDate(p) < ds); });
     const offs = mOffsOn(ds, t), allOff = offs.find(o => !o.part && !(o.pids && o.pids.length));
     const cur = vs.filter(v => v.start <= mins && mins < v.end), next = vs.find(v => v.start > mins), prev = [...vs].reverse().find(v => v.end <= mins);
     const pl = v => { const p = P.get(v.patientId); const c = facColor(p.facility); return `<span class="m-f" style="background:${c.bg};color:${c.ink}">${esc(p.facility)}</span>`; };
@@ -1405,6 +1405,10 @@ function replaceData(d, msg){
 /* ================= 参照用の関数 ================= */
 const therapistNames = () => S.therapists.map(t => t.name);
 const isInactive = p => !!(p && p.status);
+// p.fin＝書類作成アプリで「終了」になった人 { date, why }。その月は予定に残し、翌月から（書類作成アプリが）外す
+const finDate = p => (p && p.fin && p.fin.date) || '';
+const finBefore = (p, mk) => !!finDate(p) && finDate(p).slice(0, 7) < mk;            // その月にはもういない
+const stText = p => p.status || (finDate(p) ? '終了' + +finDate(p).slice(5, 7) + '/' + +finDate(p).slice(8) : '');
 const isSeiho = p => !!(p && p.hoken === SEIHO);
 const dispName = p => p.name + (isSeiho(p) && !SEI_MARK.test(p.name) ? '(生)' : '');
 function facilityIndex(name){ const i = S.facilities.findIndex(f => f.name === name); return i < 0 ? 999 : i; }
@@ -1569,7 +1573,7 @@ function layoutLanes(vs){
   flush(); return res;
 }
 function visitTip(v, p){
-  return `${fmt(v.start)}–${fmt(v.end)}  ${p.facility}  ${dispName(p)}\n保険：${p.hoken||'未入力'}　区分：${p.kubun||'-'}　種別：${p.shubetsu||'-'}${p.status?'\n状態：'+p.status:''}${v.note?'\nメモ：'+v.note:''}${p.memo?'\n患者メモ：'+p.memo:''}`;
+  return `${fmt(v.start)}–${fmt(v.end)}  ${p.facility}  ${dispName(p)}\n保険：${p.hoken||'未入力'}　区分：${p.kubun||'-'}　種別：${p.shubetsu||'-'}${stText(p)?'\n状態：'+stText(p):''}${v.note?'\nメモ：'+v.note:''}${p.memo?'\n患者メモ：'+p.memo:''}`;
 }
 function blocksHTML(vs, range, bad){
   let prevFac = null, prevEnd = -1, h = '';
@@ -1583,7 +1587,7 @@ function blocksHTML(vs, range, bad){
     h += `<div class="${cls.join(' ')}" data-id="${v.id}" title="${esc(visitTip(v,p))}"
       style="top:calc(var(--rowh)*${top} + 1px);height:calc(var(--rowh)*${len} - 2px);left:calc(${it.lane/it.n*100}% + 2px);width:calc(${100/it.n}% - 4px);background:${c.bg};border-color:${c.bd};color:${c.ink}">`
       + (len >= 2 ? `<span class="tm">${fmt(v.start)}</span>` : '')
-      + (p.status ? `<span class="st">${esc(p.status)}</span>` : '')
+      + (stText(p) ? `<span class="st">${esc(stText(p))}</span>` : '')
       + (showFac ? `<span class="fac">${esc(p.facility)}</span>` : '')
       + esc(dispName(p)) + (v.note ? '<span class="dot"></span>' : '') + `</div>`;
   }
@@ -1617,7 +1621,7 @@ function gridHHTML(rows, range, bad){
       const cls = ['blk','h']; if (isInactive(p)) cls.push('inactive'); if (bad.has(v.id)) cls.push('bad');
       h += `<div class="${cls.join(' ')}" data-id="${v.id}" title="${esc(visitTip(v,p))}"
         style="left:calc(var(--slotw)*${left} + 1px);width:calc(var(--slotw)*${len} - 2px);top:calc(${STRIP}px + var(--bh)*${it.lane});height:calc(var(--bh) - 3px);background:${c.bg};border-color:${c.bd};color:${c.ink}">`
-        + (p.status ? `<span class="st">${esc(p.status)}</span>` : '') + esc(dispName(p)) + (v.note ? '<span class="dot"></span>' : '') + `</div>`;
+        + (stText(p) ? `<span class="st">${esc(stText(p))}</span>` : '') + esc(dispName(p)) + (v.note ? '<span class="dot"></span>' : '') + `</div>`;
     }
     h += `</div>`;
   }
@@ -1745,7 +1749,7 @@ function patientTable(){
       return `<tr class="click" data-act="openPatient" data-v="${p.id}">
         <td><span class="fac-sw" style="background:${c.bd}"></span>${esc(p.facility)}</td>
         <td><b>${esc(p.name)}</b></td><td>${hokenTag(p)}</td><td>${esc(p.kubun)}</td><td>${p.shubetsu?`<span class="tag">${esc(p.shubetsu)}</span>`:''}</td>
-        <td>${p.status?`<span class="tag st">${esc(p.status)}</span>`:''}</td>
+        <td>${stText(p)?`<span class="tag st">${esc(stText(p))}</span>`:''}</td>
         <td class="pat-visits">${visitSummary(p.id).map(s=>`<div>${s.days} ${s.time}（${esc(s.therapist)}）</div>`).join('') || '<span class="hint">なし</span>'}</td>
         <td class="hint">${esc([p.memo, ...vs.map(v=>v.note)].filter(Boolean).join(' / '))}</td></tr>`; }).join('')
     + `</tbody></table><div class="hint" style="padding:8px">${rows.length}名を表示</div>`;
@@ -2078,11 +2082,11 @@ function pageHTML(title, rows){
     for (const i of it){
       const v = i.v, p = P.get(v.patientId) || { name:'?', facility:'' }, c = facColor(p.facility);
       const w = Math.max(MINLEN, (v.end - v.start) / SLOT) * sw - .5;
-      const text = (p.status || '') + dispName(p), vt = w < 9;
+      const text = stText(p) + dispName(p), vt = w < 9;
       // 縦書き：名前の長さに合わせて文字を小さくし、枠に収める（1pt ≒ 0.353mm）
       const fs = vt ? Math.max(5.5, Math.min(9, (laneH - 2.4) / (text.length * 0.37))) : 8;
       h += `<div class="pp-blk ${vt ? 'vt' : ''} ${isInactive(p)?'off':''}" style="font-size:${fs.toFixed(1)}pt;left:${X(v.start)+.25}mm;width:${w}mm;top:${P_STRIP + 1.2 + i.lane*laneH}mm;height:${laneH - .6}mm;background:${c.bg};border-color:${c.bd};color:${c.ink}">`
-        + (p.status ? `<span class="pst">${esc(p.status)}</span>` : '') + esc(dispName(p)) + `</div>`;
+        + (stText(p) ? `<span class="pst">${esc(stText(p))}</span>` : '') + esc(dispName(p)) + `</div>`;
     }
     h += `</div>`;
     y += rh;
@@ -2150,16 +2154,16 @@ function handoutOf(fac){
   if (f.group === '-') return null;
   return S.facilities.some(x => x.name === f.group && !x.group) ? f.group : fac;
 }
-function facilityNames(){
-  return S.facilities.map(f => f.name).filter(n => handoutOf(n) === n && S.visits.some(v => { const p = P.get(v.patientId); return p && handoutOf(p.facility) === n && !isInactive(p); }));
+function facilityNames(mk){
+  return S.facilities.map(f => f.name).filter(n => handoutOf(n) === n && S.visits.some(v => { const p = P.get(v.patientId); return p && handoutOf(p.facility) === n && !isInactive(p) && !(mk && finBefore(p, mk)); }));
 }
 // その施設に、だれが・何曜の・何時から・どの患者を見に行くか（続けて回る人は1つにまとめる）
-function facilitySchedule(fac){
+function facilitySchedule(fac, mk){
   const runs = [];
   for (const t of therapistNames()) for (let d = 0; d < 7; d++){
     let last = null;
     for (const v of visitsOf(v => v.therapist === t && v.day === d)){
-      const p = P.get(v.patientId); if (!p || handoutOf(p.facility) !== fac || isInactive(p)) continue;
+      const p = P.get(v.patientId); if (!p || handoutOf(p.facility) !== fac || isInactive(p) || (mk && finBefore(p, mk))) continue;
       if (last && v.start <= last.end + 30){ last.end = Math.max(last.end, v.end); last.names.push(handoutName(p)); last.pts.push(p); }
       else runs.push(last = { therapist:t, day:d, start:v.start, end:v.end, names:[handoutName(p)], pts:[p] });
     }
@@ -2252,8 +2256,8 @@ function viewFacility(){
 
 /* ---- 月間カレンダー（施設ごと・個人ごと）：「個人用カレンダー(R8).xlsx」と同じ見た目 ---- */
 // 個人＝施設の設定が「個人ごとのカレンダーにする」の施設にいる患者
-function individualPatients(){
-  return S.patients.filter(p => !isInactive(p) && handoutOf(p.facility) === null && S.visits.some(v => v.patientId === p.id))
+function individualPatients(mk){
+  return S.patients.filter(p => !isInactive(p) && !(mk && finBefore(p, mk)) && handoutOf(p.facility) === null && S.visits.some(v => v.patientId === p.id))
     .sort((a, b) => facilityIndex(a.facility) - facilityIndex(b.facility) || a.name.localeCompare(b.name, 'ja'));
 }
 const patientRuns = p => visitsOf(v => v.patientId === p.id).map(v => ({ therapist:v.therapist, day:v.day, start:v.start, names:[handoutName(p)], pts:[p] }));
@@ -2330,10 +2334,10 @@ function calendarPage(key, mk, noStamp){
   const st = noStamp ? '' : calStamp(key, mk);
   if (key.startsWith('p:')){
     const p = P.get(key.slice(2)); if (!p) return '';
-    const runs = patientRuns(p);
+    const runs = finBefore(p, mk) ? [] : patientRuns(p);
     return calendarPageHTML(p.name.replace(SEI_MARK, '').trim(), runs, mk, 'p', [...new Set(runs.map(r => r.therapist))].join('・'), st);
   }
-  return calendarPageHTML(key.slice(2), facilitySchedule(key.slice(2)), mk, 'f', '', st);
+  return calendarPageHTML(key.slice(2), facilitySchedule(key.slice(2), mk), mk, 'f', '', st);
 }
 /* ---- 確定（毎月20日ごろ施設に出す）と、その後の変更の「○.○現在」 ----
    確定したときの中身（sigs）と今の中身がちがうカレンダーには、変わった日を「12.25現在」のように入れる。 */
@@ -2345,8 +2349,8 @@ function calStampAll(){
   if (STAFF) return;
   const cur = monthKey(new Date()), today = todayStr(), months = Object.keys(S.calFix || {}).filter(m => m >= cur);
   if (!months.length) return;
-  const keys = calKeys(), all = [...keys.f, ...keys.p];
   for (const mk of months){
+    const keys = calKeys(mk), all = [...keys.f, ...keys.p];
     const f = S.calFix[mk]; f.sigs ||= {}; f.upd ||= {};
     for (const k of all){
       const sg = calSig(k, mk);
@@ -2356,12 +2360,12 @@ function calStampAll(){
   }
 }
 function calFixNow(mk){
-  const keys = calKeys();
+  const keys = calKeys(mk);
   S.calFix = { ...S.calFix, [mk]:{ at:todayStr(), sigs:Object.fromEntries([...keys.f, ...keys.p].map(k => [k, calSig(k, mk)])), upd:{} } };
 }
-const calKeys = () => ({ f: facilityNames().map(n => 'f:' + n), p: individualPatients().map(p => 'p:' + p.id) });
+const calKeys = mk => ({ f: facilityNames(mk).map(n => 'f:' + n), p: individualPatients(mk).map(p => 'p:' + p.id) });
 function viewCalendar(monthSel){
-  const keys = calKeys(), all = [...keys.f, ...keys.p];
+  const keys = calKeys(ui.month), all = [...keys.f, ...keys.p];
   if (!all.length) return `<div class="panel empty">予定のある施設・個人がありません。</div>`;
   if (!all.includes(ui.calKey)) ui.calKey = all[0];
   const chip = (k, label) => `<button class="chip ${k === ui.calKey ? 'on' : ''}" data-act="pickCal" data-v="${esc(k)}">${esc(label)}${calUpd(k, ui.month) ? ' <b style="color:#d1242f">●</b>' : ''}</button>`;
@@ -2690,14 +2694,14 @@ document.addEventListener('click', e => {
     else if (a === 'facMode'){ ui.facMode = v; render(); }
     else if (a === 'pickCal'){ ui.calKey = v; render(); }
     else if (a === 'printCal') doPrint(calendarPage(ui.calKey, ui.month));
-    else if (a === 'printCalUpd'){ const k = calKeys(); doPrint([...k.f, ...k.p].filter(x => calUpd(x, ui.month)).map(x => calendarPage(x, ui.month)).join('')); }
+    else if (a === 'printCalUpd'){ const k = calKeys(ui.month); doPrint([...k.f, ...k.p].filter(x => calUpd(x, ui.month)).map(x => calendarPage(x, ui.month)).join('')); }
     else if (a === 'calFix'){ if (confirm(`${monthLabel(ui.month)}のカレンダーを確定しますか？\n\n・これから後に休みなどが変わると、変わった施設のカレンダーの右上に「○.○現在」が入ります。\n・施術者のアプリでも、この月のカレンダーが見られるようになります。`)) commit(() => calFixNow(ui.month), '確定しました'); }
     else if (a === 'calUnfix'){ if (confirm(`${monthLabel(ui.month)}の確定を取り消しますか？\n（「○.○現在」が消え、施術者のアプリにも出なくなります）`)) commit(() => { const c = { ...S.calFix }; delete c[ui.month]; S.calFix = c; }, '確定を取り消しました'); }
     else if (a === 'sCalM'){ ui.scm = v; ui.sck = null; render(); }
     else if (a === 'sCalK'){ ui.sck = v; render(); }
     else if (a === 'sCalPrint'){ const c = (S.calendars || []).find(x => x.mk === ui.scm && x.key === ui.sck); if (c) doPrint(c.html); }
-    else if (a === 'printCalF') doPrint(calKeys().f.map(k => calendarPage(k, ui.month)).join(''));
-    else if (a === 'printCalP') doPrint(calKeys().p.map(k => calendarPage(k, ui.month)).join(''));
+    else if (a === 'printCalF') doPrint(calKeys(ui.month).f.map(k => calendarPage(k, ui.month)).join(''));
+    else if (a === 'printCalP') doPrint(calKeys(ui.month).p.map(k => calendarPage(k, ui.month)).join(''));
     else if (a === 'printFac') doPrint(facilityPage(ui.fac, ui.month));
     else if (a === 'printFacAll') doPrint(facilityNames().map(f => facilityPage(f, ui.month)).join(''));
     else if (a === 'offMonth'){ ui.offMonth = shiftMonth(ui.offMonth, +v); render(); }
@@ -2885,12 +2889,12 @@ window.routeApi = {
     commit(() => S.offs.push({ id, therapist:this.thName(rec.th), from:rec.from, to:rec.to || '', part:rec.to ? '' : (rec.part || ''), sub:rec.to ? '' : (rec.sub || ''), note:rec.note || '', pids, subStart:st, ...(rec.flag ? { flag:rec.flag } : {}) }), msg || 'ルート表の休みに入れました');
     return id; },
   // 自動で休みを入れてよいか（共有のデータを読み終えているときだけ）
-  ready(){ return !STAFF && Sync.state === 'on' && S.therapists.length > 0; },
+  ready(){ return !STAFF && Sync.state === 'on' && !!Sync.lastSync && S.therapists.length > 0; },
   // 書類作成アプリの患者（routeId）→ ルート表の患者がいるか
   hasPatient(id){ return P.has(id); },
   // 書類作成アプリの「終了の手続き」：状態を「終了」にして、訪問予定を外す（外した予定は患者に残し、戻すときに使う）
   endPatient(id, info){ if (STAFF || !P.has(id)) return 0; const vs = S.visits.filter(v => v.patientId === id);
-    commit(() => { const p = S.patients.find(x => x.id === id); p.status = '終了'; p.ended = { date:info.date || '', why:info.why || '', note:info.note || '', visits:clone(vs) };
+    commit(() => { const p = S.patients.find(x => x.id === id); p.status = '終了'; delete p.fin; p.ended = { date:info.date || '', why:info.why || '', note:info.note || '', visits:clone(vs) };
       S.visits = S.visits.filter(v => v.patientId !== id); if (!S.statusList.includes('終了')) S.statusList.push('終了'); }, info.msg || 'ルート表の予定を外しました');
     return vs.length; },
   unendPatient(id){ if (STAFF || !P.has(id)) return 0; const p0 = P.get(id), back = (p0.ended && p0.ended.visits) || [];

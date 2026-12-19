@@ -301,13 +301,13 @@ async function finishLogin(){
 function slimRoute(d){
   const me = d.meta.staff;
   return { me, sentAt:d.meta.sentAt || 0,
-    patients:(d.patients || []).map(p => ({ id:p.id, name:p.name, facility:p.facility, status:p.status || '' })),
+    patients:(d.patients || []).map(p => ({ id:p.id, name:p.name, facility:p.facility, status:p.status || '', fin:(p.fin && p.fin.date) || '' })),
     visits:(d.visits || []).filter(v => v.therapist === me).map(v => ({ patientId:v.patientId, day:v.day, start:v.start, end:v.end, note:v.note || '' })),
     offs:(d.offs || []).filter(o => !o.therapist || o.therapist === me) };
 }
 function slimDocs(d){
   const me = d.meta.staff, ps = (d.patients || []).filter(p => p.active !== false), ids = new Set(ps.map(p => p.id)), from = addDays(todayStr(), -70).slice(0, 7);
-  return { me, patients:ps.map(p => ({ id:p.id, name:p.name, facility:p.facility || '', routeId:p.routeId || '' })),
+  return { me, patients:ps.map(p => ({ id:p.id, name:p.name, facility:p.facility || '', routeId:p.routeId || '', end:(p.end && p.end.date) || '' })),
     maru:(d.maru || []).filter(r => ids.has(r.pid) && r.month >= from).map(r => ({ pid:r.pid, month:r.month, d:r.d || {}, why:r.why || {} })),
     subm:(d.subm || []).filter(x => x.on && x.th === me).map(x => x.month) };   // 提出済みの月（〇×は直せない）
 }
@@ -366,7 +366,9 @@ async function editDocs(op){
 const hasSubT = o => o.subStart != null && o.subStart !== '';
 function offHits(o, v){ return !o.part || (o.part === '午前' ? v.start < 720 : v.start >= 720); }
 function dayPlan(ds){
-  const R = data.route, P = new Map(R.patients.map(p => [p.id, p])), me = R.me;
+  const R = data.route, me = R.me, ends = new Map(((data.docs || {}).patients || []).filter(p => p.routeId && p.end).map(p => [p.routeId, p.end]));
+  // 終了した方（fin＝終了日）は、その月の間だけ残す。翌月からは出さない
+  const P = new Map(R.patients.map(p => { const fin = ends.get(p.id) || p.fin || ''; return [p.id, { ...p, fin, status:p.status || (fin && fin.slice(0, 7) < ds.slice(0, 7) ? '終了' : '') }]; }));
   const closure = R.offs.find(o => !o.therapist && ds >= o.from && ds <= (o.to || o.from));
   const myOffs = R.offs.filter(o => o.therapist === me && ds >= o.from && ds <= (o.to || o.from));
   const items = [];
@@ -383,7 +385,7 @@ function dayPlan(ds){
 function viewPlan(){
   if (!data.route) return `<div class="banner warn">予定がまだ届いていません。事務所に連絡してください。</div>`;
   const ds = ui.day, td = todayStr(), mon = addDays(ds, -wdIx(ds));
-  const week = [...Array(7)].map((_, i) => { const d = addDays(mon, i), n = dayPlan(d).items.filter(x => !x.off).length, w = dt(d).getDay();
+  const week = [...Array(7)].map((_, i) => { const d = addDays(mon, i), n = dayPlan(d).items.filter(x => !x.off && !(x.p.fin && x.p.fin < d)).length, w = dt(d).getDay();
     return `<button data-day="${d}" class="${d === ds ? 'sel' : ''} ${d === td ? 'today' : ''} ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}<b>${+d.slice(8)}</b><span class="n">${n ? n + '件' : '－'}</span></button>`; }).join('');
   const { closure, myOffs, items } = dayPlan(ds);
   const rel = ds === td ? '今日' : ds === addDays(td, 1) ? '明日' : ds === addDays(td, -1) ? '昨日' : '';
@@ -391,8 +393,8 @@ function viewPlan(){
   const banners = (closure ? `<div class="banner closed">🚫 ${esc(closure.note || '休業')}（医院の休み）</div>` : '')
     + (whole ? `<div class="banner warn">この日はお休みです${whole.sub ? `（振替 → ${mdw(whole.sub)}）` : ''}</div>` : '')
     + myOffs.filter(o => o !== whole).map(o => `<div class="banner warn">${o.part ? o.part + 'は' : ''}${o.pids && o.pids.length ? '一部の方が' : ''}お休み${o.sub ? `（振替 → ${mdw(o.sub)}）` : ''}</div>`).join('');
-  const list = items.map(x => `<div class="v ${x.off ? 'off' : x.sub ? 'sub' : ''}" data-rp="${esc(x.p.id)}"><div class="t"><b>${fmt(x.start)}</b><small>〜 ${fmt(x.end)}</small></div>
-      <div style="min-width:0"><div class="nm">${esc(x.p.name)} 様${x.off ? '<span class="tag off">休み</span>' : x.sub ? `<span class="tag sub">振替（${md(x.sub.from)}の分）</span>` : ''}</div>
+  const list = items.map(x => `<div class="v ${x.off || (x.p.fin && x.p.fin < ds) ? 'off' : x.sub ? 'sub' : ''}" data-rp="${esc(x.p.id)}"><div class="t"><b>${fmt(x.start)}</b><small>〜 ${fmt(x.end)}</small></div>
+      <div style="min-width:0"><div class="nm">${esc(x.p.name)} 様${x.p.fin ? `<span class="tag off">${md(x.p.fin)} 終了</span>` : ''}${x.off ? '<span class="tag off">休み</span>' : x.sub ? `<span class="tag sub">振替（${md(x.sub.from)}の分）</span>` : ''}</div>
       <div class="fac">${esc(x.p.facility || '')}</div>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}</div>${mkBadge(x.p, ds)}</div>`).join('');
   const up = data.route.offs.filter(o => (o.to || o.from) >= td).sort((a, b) => a.from < b.from ? -1 : 1).slice(0, 6);
   return `<div class="daynav"><button data-act="prev" aria-label="前の日">◀</button>
@@ -450,6 +452,9 @@ function docsPid(rp){
   const p = ps.find(x => x.routeId === rp.id) || ps.find(x => !x.routeId && nmKey(x.name) === nmKey(routeName(rp.name))) || ps.find(x => nmKey(x.name) === nmKey(routeName(rp.name)));
   return p ? p.id : null;
 }
+// 終了日（書類の「終了を報告する」、またはルート表の印）。終了日より後は〇×を付けない
+const endOf = rp => { const p = ((data.docs || {}).patients || []).find(x => x.routeId === rp.id); return (p && p.end) || rp.fin || ''; };
+const afterEnd = (rp, ds) => !!(rp && endOf(rp) && endOf(rp) < ds);
 const dayKey = ds => String(+ds.slice(8));
 function markOf(pid, ds){ const r = (data.docs.maru || []).find(x => x.pid === pid && x.month === ds.slice(0, 7)), k = dayKey(ds);
   return r ? { m:r.d[k] || '', why:(r.why || {})[k] || '' } : { m:'', why:'' }; }
@@ -458,7 +463,7 @@ const shortWhy = w => /^施設/.test(w) ? '立入不可' : /^施術者/.test(w) 
 // 休みの人・もう〇か×がついている人はそのまま
 function dayAllOTargets(ds, items){
   if (!data.docs) return []; const seen = new Set(), out = [];
-  for (const x of items){ if (x.off) continue; const pid = docsPid(x.p); if (!pid || seen.has(pid)) continue; seen.add(pid);
+  for (const x of items){ if (x.off || afterEnd(x.p, ds)) continue; const pid = docsPid(x.p); if (!pid || seen.has(pid)) continue; seen.add(pid);
     if (!markOf(pid, ds).m) out.push({ pid, name:x.p.name }); }
   return out;
 }
@@ -469,7 +474,7 @@ function dayAllOBtn(ds, items){
 }
 // 予定の行の右に 〇・× のボタン（〇はその場でつく。×だけ理由を選ぶ画面を出す）
 function mkBadge(rp, ds){
-  if (!data.docs) return ''; const pid = docsPid(rp); if (!pid) return '';
+  if (!data.docs) return ''; const pid = docsPid(rp); if (!pid || (afterEnd(rp, ds) && !markOf(pid, ds).m)) return '';
   const k = markOf(pid, ds), v = esc(rp.id);
   return `<div class="qk"><button class="qo ${k.m === '〇' ? 'on' : ''}" data-act="qO" data-v="${v}" aria-label="〇（施術した）">〇</button>
     <button class="qx ${k.m === '×' ? 'on' : ''}" data-act="qX" data-v="${v}" aria-label="×（お休み）">×${k.m === '×' ? `<small>${esc(shortWhy(k.why))}</small>` : ''}</button></div>`;
@@ -617,6 +622,7 @@ async function saveMark(dates, mark, why, msg){
 async function saveMarkFor(rpid, dates, mark, why, msg){
   const rp = data.route.patients.find(p => p.id === rpid), pid = docsPid(rp); if (!pid) return;
   const lk = dates.find(lockedDay); if (lk) return toast(lockMsg(lk));
+  if (mark){ dates = dates.filter(x => !afterEnd(rp, x)); if (!dates.length) return toast('終了日より後の日です'); }
   if (busy) return toast('いま読み込み中です。少し待ってください');
   const before = JSON.stringify(data.docs.maru || []);
   data.docs.maru ||= []; setMarks(data.docs, pid, dates, mark, why); render();
