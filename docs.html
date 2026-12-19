@@ -1834,7 +1834,7 @@ const payOn = p => p.onpou != null ? (p.onpou ? 1 : 0) : /温/.test((p.mx && p.m
 function payCalc(th, mk){
   const C = S.payConf, ps = payPatients(th, mk), nd = daysIn(mk);
   const at = payAt(mk);
-  const rows = mxGroups(ps).map(g => ({ name:g.name, rows:g.ps.map(p => {
+  const rows = mxGroups(ps, mk).map(g => ({ name:g.name, rows:g.ps.map(p => {
     const mx = p.mx || {}, kb = mx.kubun || (p.henkei ? '変' + (p.henkeiParts || '') : '');
     const ma = payParts(p), hk = +((kb.match(/変\s*(\d+)/) || [])[1] || 0), on = payOn(p);
     const days = maruDays(p.id, mk, th).filter(d => d <= nd), v = [0, 0, 0, 0], own = p.hand ? (hoSegs(p, mk)[hoIdx(p, mk, th)] || {}).t : undefined;
@@ -4459,10 +4459,10 @@ function mxFacNo(p, mk){
   if (nos.size === 1) return [...nos][0];
   return /^個人/.test(fac) ? '-' : '';
 }
-function mxGroups(list){
+function mxGroups(list, mk){
   const m = new Map();
   for (const p of list){ const g = mxGroup(p); if (!m.has(g)) m.set(g, []); m.get(g).push(p); }
-  const gs = [...m.entries()].map(([name, ps]) => ({ name, ps:ps.sort((a, b) => mxOrd(a) - mxOrd(b) || String(a.facility).localeCompare(String(b.facility), 'ja') || a.name.localeCompare(b.name, 'ja')) }));
+  const gs = [...m.entries()].map(([name, ps]) => ({ name, ps:ps.sort((a, b) => mxOrd(a) - mxOrd(b) || mxFac(a, mk).localeCompare(mxFac(b, mk), 'ja') || a.name.localeCompare(b.name, 'ja')) }));
   return gs.sort((a, b) => Math.min(...a.ps.map(mxOrd)) - Math.min(...b.ps.map(mxOrd)) || (a.name === MX_DEF_GROUP ? -1 : b.name === MX_DEF_GROUP ? 1 : a.name.localeCompare(b.name, 'ja')));
 }
 // ファイル名の「②石坂」の部分（番号は Dropbox のフォルダ名から）
@@ -4476,7 +4476,7 @@ function viewMaru(){
   const top = `<div class="toolbar">${monthNav('xmonth')}<span class="spacer"></span>${STAFF ? '' : '<button data-act="xKarte" title="「■カルテ番号（一般・生保）.xlsx」の一般管理表・生保管理表から、全員の登録番号（カルテ番号）を入れます">カルテ番号をExcelから入れる</button> <button data-act="xFacNo" title="「■メディカルク　施設番号表（住所録）.xlsx」から、〇×表の「施設の番号」を入れます">施設番号をExcelから入れる</button>'}${!STAFF && mxTherapist() ? subTagOf(mxTherapist(), ui.xmonth) : ''}${STAFF ? '' : `<select data-f="xT"><option value="">担当を選ぶ</option>${mxThList().map(t => `<option ${ui.xT === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}</div>`;
   if (!th) return top + (STAFF || mxSel ? '' : maruTopHook(mk)) + `<div class="card"><b>右上で施術者を選んでください。</b><div class="hint">〇×表は施術者ごとに1枚です。</div></div>`;
   const lockNote = mxLockedS(mk) ? `<div class="banner warn">🔒 ${esc(mxLockMsg(mk))}</div>` : (STAFF ? '' : maruNoteHook(th, mk));
-  const list = mxPatients(mk), outside = mxOutside(mk), groups = mxGroups(list), mrs = list.map(p => [p.id, maruOf(p.id, mk, th)]).filter(x => x[1]), recs = new Map(mrs.map(([id, r]) => [id, r.d])), whys = new Map(mrs.filter(([, r]) => r.why).map(([id, r]) => [id, r.why]));
+  const list = mxPatients(mk), outside = mxOutside(mk), groups = mxGroups(list, mk), mrs = list.map(p => [p.id, maruOf(p.id, mk, th)]).filter(x => x[1]), recs = new Map(mrs.map(([id, r]) => [id, r.d])), whys = new Map(mrs.filter(([, r]) => r.why).map(([id, r]) => [id, r.why]));
   const now = new Date(), tday = monthKey(now) === mk ? now.getDate() : 0;
   const wc = d => { const w = wdOf(mk, d); return (w === 5 ? 'sat' : w === 6 ? 'sun' : '') + (d === tday ? ' t' : ''); };
   const days = Array.from({ length:nd }, (_, i) => i + 1);
@@ -5173,7 +5173,7 @@ function openMaruImport(parsed, fileName){
 
 // Excel を作る（今までの〇×表と同じ並び：施設名・番号・登録番号・氏名・様・区分・温・部位数・曜日・1〜31日・回数）
 function mxXlsx(mk, who, list){
-  const nd = daysIn(mk), r = reiwaY(+mk.slice(0, 4)), m = +mk.slice(5), groups = mxGroups(list);
+  const nd = daysIn(mk), r = reiwaY(+mk.slice(0, 4)), m = +mk.slice(5), groups = mxGroups(list, mk);
   const recs = new Map(list.map(p => [p.id, (maruOf(p.id, mk, mxTherapist()) || {}).d || {}]));
   const xe = s => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
   const cs = (ref, s, v) => v === '' || v == null ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xe(v)}</t></is></c>`;
