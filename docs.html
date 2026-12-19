@@ -239,6 +239,7 @@ table.jc td.jc-x{-webkit-print-color-adjust:exact;print-color-adjust:exact;backg
 .jc-form{margin-top:8px;padding:8px 10px;background:#f6f8fa;border-radius:8px;display:grid;gap:6px}
 .pay-staff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:1100px){.pay-staff{grid-template-columns:1fr}}
+.line-b{display:inline-block;background:#06c755;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:6px 12px;font-size:14px;white-space:nowrap}.line-b{border:0;cursor:pointer}.line-b.big{font-size:17px;padding:11px 20px}
 .ms-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;background:#fff;border:1px solid #d5dbe0;border-radius:10px;margin-top:8px;max-width:max-content}
 .ms{position:relative}.ms-hd{position:relative;height:22px;border-bottom:1px solid #9aa3ad}.ms-hr{position:absolute;top:3px;font-size:12px;color:#555;transform:translateX(3px)}
 .ms-row{position:relative;border-bottom:1px solid #9aa3ad}.ms-row:last-child{border-bottom:0}
@@ -2110,10 +2111,32 @@ function viewOffReq(){
     ${mine.length ? `<div class="card">${mine.map(r => { const [c, t] = offState(r);
       return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)">
         <div style="flex:1;min-width:240px;font-size:17px">${offFlagTag(r)}<b>${offDays(r)}</b>　${offSub(r)}${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}${r.mxSet && r.mxSet.length ? `<div class="hint">〇×表：${r.mxSet.length}件を×（施術者都合）にしました</div>` : ''}</div>
-        <span class="tag ${c}">${t}</span>
+        <span class="tag ${c}">${t}</span>${(r.to || r.from) >= todayStr() ? lineLink(offLineText(r, r.cancel)) : ''}
         ${r.cancel ? '' : r.done ? `<button class="small" data-act="ofCancel" data-v="${r.id}">取り消しを連絡</button>` : `<button class="small danger" data-act="ofDel" data-v="${r.id}">取り消す</button>`}</div>`; }).join('')}</div>`
       : '<div class="hint" style="font-size:16px">まだありません</div>'}
     <div class="hint" style="margin-top:10px;font-size:15px">送ると事務所に届き、事務所でルート表の休みに入れます。翌月の休み予定は15日（午前中）までに送ってください。<br>今日・明日の休みは、事務所の確認を待たずにルート表に入ります。</div></div>`;
+}
+const lineUrl = t => 'https://line.me/R/share?text=' + encodeURIComponent(t);   // 文章を入れてLINEを開く（送り先は本人が選ぶ。自動で送る仕組みは中止：本人 2026-12-19）
+// 名前は名字だけ（予定表での呼び名）。同じ施設に同じ名字の人がいるときはフルネーム
+function lineName(p){
+  const rows = (S.routeMine && S.routeMine.rows) || [], k = x => String(x || '').replace(/[\s　]/g, '');
+  const yo = q => { const n = routeName(q.name), r = rows.find(x => k(x.name) === k(n)); return (r && r.y) || (/[\s　]/.test(n) ? n.split(/[\s　]+/)[0] : n); };
+  const y = yo(p); return S.patients.some(q => q.id !== p.id && q.active && q.facility === p.facility && yo(q) === y) ? routeName(p.name) : y;
+}
+function offLineText(r, cancel){
+  const sb = x => cancel ? '' : x.kind === 'date' ? `（振替 ${mdS(x.sub)}${x.subTime ? ' ' + x.subTime + '〜' : ''}）` : x.kind === 'tbd' ? '（振替あり・日にちは未定）' : '';
+  const L = [`【${cancel ? '休みの取り消し' : '休み'}】　${mdS(r.from)}${r.to && r.to !== r.from ? '〜' + mdS(r.to) : ''}${r.part ? '（' + r.part + '）' : ''}`];
+  if (r.who === 'some') for (const id of r.pids || []){ const p = P.get(id), x = (r.subs || []).find(q => q.pid === id) || {}; if (p) L.push(`${p.facility && p.facility !== '個人' ? p.facility + '　' : ''}${lineName(p)}様${sb(x)}`); }
+  else L.push('訪問は全員お休み' + sb(r));
+  if (!cancel){ L.push('理由：施術者都合'); if (r.note) L.push('メモ：' + r.note); }
+  return L.join('\n');
+}
+// 文章つきでLINEを開けるのはスマホだけ。パソコンでは文章をコピーして、LINEに貼り付けてもらう
+const lineOnPhone = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const lineLink = (t, cls) => !lineOnPhone() ? `<button class="line-b ${cls || ''}" data-act="lineCopy" data-v="${esc(t)}">LINE用の文をコピー</button>` : `<a class="line-b ${cls || ''}" href="${esc(lineUrl(t))}" target="_blank" rel="noopener">LINEで知らせる</a>`;
+function lineAsk(t, title){
+  openDialog(title, `<div style="font-size:16px">${lineOnPhone() ? 'LINEを開いて、送り先のグループを選んで送ってください。' : '下の文をコピーして、LINEのグループに貼り付けて送ってください。'}</div><div style="white-space:pre-wrap;background:#f6f8fa;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:17px">${esc(t)}</div>`, `<button data-close>知らせない</button> ${lineLink(t, 'big')}`);
+  const a = dlg.querySelector('a.line-b'); if (a) a.addEventListener('click', () => setTimeout(() => dlg.close(), 300));
 }
 function offSend(){
   const o = ui.of || {}, rec = { from:o.from, to:o.to && o.to !== o.from ? o.to : '', part:'', who:'all', kind:o.kind || 'none', sub:'', subTime:'', subPart:'', note:(o.note || '').trim() };
@@ -2133,7 +2156,7 @@ function offSend(){
     + (urgent ? '\n\n今日・明日の休みなので、すぐルート表に入ります。' : '') + (mx.length ? `\n〇×表：${mx.length}件を×（施術者都合）にします。` : '');
   if (!confirm(msg.replace(/&amp;/g, '&'))) return;
   commit(() => { S.offreq.push({ id:uid('off'), th:STAFF, ...rec, at:todayStr(), ...(mx.length ? { mxSet:mx } : {}) }); if (mx.length) ofMxApply(mx, true); }, '休みの連絡を送りました');
-  ui.of = ofBlank(); render();
+  ui.of = ofBlank(); render(); lineAsk(offLineText(rec), '事務所に送りました');
 }
 // 事務所：届いた休みの連絡（まだ受け付けていない物）
 function offReqCard(){
@@ -5087,8 +5110,10 @@ if (!STAFF) setInterval(autoOffs, 15000);
 
 const ACT = {
   ofSend: () => offSend(),
-  ofDel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みの連絡を取り消しますか？`)) return; const mx = r.mxSet && r.mxSet.length && confirm('〇×表の×（施術者都合）も外しますか？') ? r.mxSet : []; commit(() => { S.offreq = S.offreq.filter(x => x.id !== id); if (mx.length) ofMxApply(mx, false); }, '取り消しました'); },
-  ofCancel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みは、事務所で受け付け済みです。\n取り消しを事務所に連絡しますか？`)) return; const mx = r.mxSet && r.mxSet.length && confirm('〇×表の×（施術者都合）も外しますか？') ? r.mxSet : []; commit(() => { const x = S.offreq.find(y => y.id === id); x.cancel = true; x.cancelAt = todayStr(); if (mx.length) ofMxApply(mx, false); }, '取り消しを送りました'); },
+  lineCopy: async t => { try { await navigator.clipboard.writeText(t); } catch(e){ const x = document.createElement('textarea'); x.value = t; (dlg.open ? dlg : document.body).appendChild(x); x.select(); const ok = document.execCommand('copy'); x.remove(); if (!ok) return alert('コピーできませんでした。文を選んでコピーしてください'); }
+    if (dlg.open) dlg.close(); toast('コピーしました。LINEのグループに貼り付けてください'); },
+  ofDel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みの連絡を取り消しますか？`)) return; const mx = r.mxSet && r.mxSet.length && confirm('〇×表の×（施術者都合）も外しますか？') ? r.mxSet : []; commit(() => { S.offreq = S.offreq.filter(x => x.id !== id); if (mx.length) ofMxApply(mx, false); }, '取り消しました'); lineAsk(offLineText(r, true), '取り消しました'); },
+  ofCancel: id => { const r = S.offreq.find(x => x.id === id); if (!r || !confirm(`${offDays(r)} の休みは、事務所で受け付け済みです。\n取り消しを事務所に連絡しますか？`)) return; const mx = r.mxSet && r.mxSet.length && confirm('〇×表の×（施術者都合）も外しますか？') ? r.mxSet : []; commit(() => { const x = S.offreq.find(y => y.id === id); x.cancel = true; x.cancelAt = todayStr(); if (mx.length) ofMxApply(mx, false); }, '取り消しを送りました'); lineAsk(offLineText(r, true), '取り消しを送りました'); },
   ofAck: id => commit(() => { const r = S.offreq.find(x => x.id === id); if (!r) return; if (r.cancel) r.cancelDone = todayStr(); else r.done = todayStr(); }, '受け付けました'),
   ofRAdd: id => offToRoute(id, false),
   ofSeen: id => commit(() => { const x = S.offreq.find(y => y.id === id); if (x) x.autoSeen = todayStr(); }, '確認しました'),

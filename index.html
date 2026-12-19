@@ -21,6 +21,8 @@ header h1{ font-size:18px; margin:0; flex:1; white-space:nowrap; overflow:hidden
 header .st{ font-size:13px; opacity:.9; }
 header button{ background:rgba(255,255,255,.18); color:#fff; border:0; border-radius:8px; padding:6px 10px; font-size:15px; }
 main{ padding:12px 12px calc(84px + env(safe-area-inset-bottom)); max-width:640px; margin:0 auto; }
+.line-b{display:block;width:100%;box-sizing:border-box;text-align:center;text-decoration:none;background:#06c755!important;border-color:#06c755!important;color:#fff!important;font-weight:bold}
+.ltx{white-space:pre-wrap;background:#f4f6f8;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:17px;line-height:1.6}
 nav.tabs{ position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
 nav.tabs button{ flex:1; border:0; background:none; padding:9px 0 8px; font-size:13px; color:var(--mut); display:flex; flex-direction:column; align-items:center; gap:2px; }
 nav.tabs button b{ font-size:22px; font-weight:normal; line-height:1.1; }
@@ -301,7 +303,7 @@ async function finishLogin(){
 function slimRoute(d){
   const me = d.meta.staff;
   return { me, sentAt:d.meta.sentAt || 0,
-    patients:(d.patients || []).map(p => ({ id:p.id, name:p.name, facility:p.facility, status:p.status || '', fin:(p.fin && p.fin.date) || '' })),
+    patients:(d.patients || []).map(p => ({ id:p.id, name:p.name, yobi:p.yobi || '', facility:p.facility, status:p.status || '', fin:(p.fin && p.fin.date) || '' })),
     visits:(d.visits || []).filter(v => v.therapist === me).map(v => ({ patientId:v.patientId, day:v.day, start:v.start, end:v.end, note:v.note || '' })),
     offs:(d.offs || []).filter(o => !o.therapist || o.therapist === me) };
 }
@@ -498,6 +500,14 @@ function setMarks(d, pid, dates, mark, why){
     r.u = Date.now();
   }
 }
+const lineUrl = t => 'https://line.me/R/share?text=' + encodeURIComponent(t);   // 文章を入れてLINEを開く（送り先は本人が選ぶ。自動で送る仕組みは中止：本人 2026-12-19）
+// 予定の × を知らせる文（時間は入れない。名前は名字だけ、同じ施設に同じ名字の人がいるときはフルネーム）
+function offText(rp, dates, why, cancel){
+  const nm = p => p.yobi || (/[\s　]/.test(routeName(p.name)) ? routeName(p.name).split(/[\s　]+/)[0] : routeName(p.name));
+  const same = data.route.patients.some(q => q.id !== rp.id && !q.status && q.facility === rp.facility && nm(q) === nm(rp));
+  return `【${cancel ? '休みの取り消し' : '休み'}】　${md(dates[0])}${dates.length > 1 ? '〜' + md(dates[dates.length - 1]) : ''}\n${rp.facility && rp.facility !== '個人' ? rp.facility + '　' : ''}${same ? routeName(rp.name) : nm(rp)}様${!cancel && why ? '\n理由：' + why : ''}`;
+}
+const lineBtn = t => `<a class="btn big line-b" data-act="shLine" href="${esc(lineUrl(t))}" target="_blank" rel="noopener">LINEで知らせる</a>`;
 function sheetHTML(){
   const s = ui.sheet; if (!s || !data.route) return '';
   const rp = data.route.patients.find(p => p.id === s.rpid); if (!rp) return '';
@@ -506,7 +516,9 @@ function sheetHTML(){
   if (!pid) return wrap(`<div class="banner warn" style="margin-top:10px">この方は、書類（〇×表）にまだ入っていません。事務所に連絡してください。</div><button class="btn big" data-act="shDoui" style="margin-bottom:8px">📄 同意書を見る</button><button class="btn big" data-act="shClose">閉じる</button>`);
   const cur = markOf(pid, s.ds);
   const now = cur.m ? `<div style="margin-top:8px">今：<b style="color:${cur.m === '〇' ? '#1d6b3a' : '#c0392b'}">${cur.m}</b>${cur.why ? '　' + esc(cur.why) : ''}</div>` : '<div class="hint" style="margin-top:8px">まだ〇×がついていません</div>';
-  if (s.step === 'why') return wrap(now + `<div style="margin:14px 0 8px"><b>× の理由を選んでください</b></div>
+  if (s.step === 'line') return wrap(`<div style="margin:12px 0 6px"><b>${s.cancel ? '休みを取り消しました' : '休みを入れました'}。LINEでも知らせますか？</b></div><div class="hint">LINEが開いたら、送り先のグループを選んで送ってください。</div>
+    <div class="ltx">${esc(s.text)}</div>${lineBtn(s.text)}<button class="btn big" data-act="shClose" style="width:100%;margin-top:8px">知らせない</button>`);
+  if (s.step === 'why') return wrap((cur.m === '×' ? now + `<div style="margin-top:8px">${lineBtn(offText(rp, [s.ds], cur.why))}</div>` : now) + `<div style="margin:14px 0 8px"><b>× の理由を選んでください</b></div>
     <div class="why">${WHY.map(w => `<button data-act="shWhy" data-v="${esc(w)}" class="${cur.m === '×' && cur.why.startsWith(w) ? 'on' : ''}">${esc(w)}${LONG.includes(w) ? ' <span class="hint">（期間を選べます）</span>' : ''}</button>`).join('')}</div>
     <div style="display:flex;gap:8px;justify-content:space-between">${s.quick ? '<button class="btn" data-act="shClose">やめる</button>' : '<button class="btn" data-act="shBack">◀ もどる</button>'}${cur.m === '×' ? '<button class="btn danger" data-act="shClear">×を消す</button>' : ''}</div>`);
   if (s.step === 'per') return wrap(`<div style="margin:14px 0 4px"><b>${esc(s.why)}：どのくらいの期間ですか？</b></div>
@@ -624,12 +636,16 @@ async function saveMarkFor(rpid, dates, mark, why, msg){
   const lk = dates.find(lockedDay); if (lk) return toast(lockMsg(lk));
   if (mark){ dates = dates.filter(x => !afterEnd(rp, x)); if (!dates.length) return toast('終了日より後の日です'); }
   if (busy) return toast('いま読み込み中です。少し待ってください');
-  const before = JSON.stringify(data.docs.maru || []);
+  const before = JSON.stringify(data.docs.maru || []), wasX = new Set(dates.filter(x => markOf(pid, x).m === '×'));
   data.docs.maru ||= []; setMarks(data.docs, pid, dates, mark, why); render();
-  if (!(await doSave(d => { const l = dates.find(x => lockedIn(d, x)); if (l) throw new Error(lockMsg(l)); setMarks(d, pid, dates, mark, why); }, msg))){ data.docs.maru = JSON.parse(before); render(); }
+  if (!(await doSave(d => { const l = dates.find(x => lockedIn(d, x)); if (l) throw new Error(lockMsg(l)); setMarks(d, pid, dates, mark, why); }, msg))){ data.docs.maru = JSON.parse(before); render(); return; }
+  // 今日からあとの休みを入れた・消したときは、LINEで知らせるボタンを出す
+  const up = dates.filter(x => x >= todayStr() && (mark === '×' ? markOf(pid, x).m === '×' : wasX.has(x)));
+  if (up.length && !ui.sheet){ ui.sheet = { rpid, ds:up[0], step:'line', cancel:mark !== '×', text:offText(rp, up, why, mark !== '×') }; render(); }
 }
 Object.assign(ACT, {
   shClose: () => { ui.sheet = null; render(); },
+  shLine: () => setTimeout(() => { ui.sheet = null; render(); }, 400),   // リンクでLINEを開いてから閉じる
   shBack: () => { ui.sheet.step = ui.sheet.step === 'per' ? 'why' : 'main'; render(); },
   shO: () => { const s = ui.sheet; if (s.ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return; saveMark([s.ds], '〇', '', '〇をつけました'); },
   shX: () => { ui.sheet.step = 'why'; render(); },
