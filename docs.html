@@ -400,11 +400,6 @@ button.big{font-size:20px!important;padding:14px 28px!important;border-radius:12
 .cp-other{margin-top:10px}
 .s-row .s-name small.s-com{color:var(--ink);font-size:13px;margin-top:4px}
 .s-tags{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
-.sadd label{display:block;font-weight:700;font-size:16px;margin:14px 0 6px}
-.sadd input[type=text]{width:100%;font-size:18px;padding:8px 10px;box-sizing:border-box}
-.sa-btns{display:flex;gap:8px;flex-wrap:wrap}
-.sa-btns button{font-size:18px;min-width:64px;padding:10px 14px;border-radius:10px;background:#fff;border:2px solid var(--line2)}
-.sa-btns button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 body.simple table.mx{font-size:14px}
 body.simple table.mx td.dc{width:30px;min-width:30px;height:30px;font-size:18px}
 .mx td[data-fx]{box-shadow:inset 0 0 0 2px #e0a000 !important;background:#fff3c4 !important}
@@ -2257,7 +2252,7 @@ function jcNewHTML(mk, th, mode, S2){
       <div><button class="primary" data-act="jcNSend">事務所に知らせる</button></div></div>`;
   return `<div class="jc-h"><b>新規（変形で始まった人）</b></div>
     <div class="jc-off" style="min-height:0">${rows || '<span class="hint">なし</span>'}
-      ${st ? `<div class="hint" style="margin:6px 0">新しい患者さんが<b>変形徒手矯正</b>で始まったときは、知らせてください（変形は同意書が毎月になるので、事務所が報告書・同意書の時期をつかむためです）。新しい患者さんは、先にホームの「➕ 新しい患者さんを追加」で登録してください。</div>${form}` : ''}</div>`;
+      ${st ? `<div class="hint" style="margin:6px 0">新しい患者さんが<b>変形徒手矯正</b>で始まったときは、知らせてください（変形は同意書が毎月になるので、事務所が報告書・同意書の時期をつかむためです）。一覧に名前が出ていない方は「そのほか」を選んで、送るときにお名前を入れてください。</div>${form}` : ''}</div>`;
 }
 // 事務所：施術者から届いた「ルート表の変更」「新規（変形）」のうち、まだ見ていない物（画面のいちばん上に出す）
 function jcNoticeCard(){
@@ -2496,8 +2491,7 @@ function viewHome(){
     ${card('jc', '📋', '事務チェック表', jcHomeSub(), jcHomeTodo())}
     ${card('mon', '🩺', '問診シート（体験会）', '体験会のときに書いて、事務所に送ります')}
     ${card('offreq', '✉', '休みの連絡', (() => { const n = S.offreq.filter(r => r.th === STAFF && !r.done && !r.cancel).length; return n ? `事務所の確認待ち ${n} 件` : '休む日と振替を事務所に送ります'; })())}
-    <button class="hcard" data-act="sAddP" style="padding:14px 24px!important"><span class="ic">➕</span><span><b style="font-size:19px">新しい患者さんを追加</b><span class="sub">新しく担当になった方を登録します</span></span><span class="go">›</span></button>
-    <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。担当の患者さんがちがうときは、事務所に連絡してください。</div>
+    <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。新しい担当の方が出ていないときや、担当の患者さんがちがうときは、事務所に連絡してください。</div>
     <div style="margin-top:18px">${submitCard()}</div></div>`;   // 提出のボタンは一番下（本人 2026-12-18）
 }
 const nCom = n => n ? (n.comments || []).filter(x => String(x || '').trim()).length : 0;
@@ -2514,8 +2508,7 @@ function viewNippoSimple(){
   return `${connectNote()}<div class="toolbar">${monthNav('month')}</div>
     <div class="s-sum">${+mk.slice(5)}月分の個人日報　${left.length ? `<b>あと ${left.length} 人</b>` : ''}（全部で ${list.length} 人）${noCom ? `<div style="font-size:16px;color:var(--warn);margin-top:4px">💬 コメントがない日報が ${noCom} 人分あります（「直す」で入れられます）</div>` : ''}</div>
     ${left.length ? '<button class="primary big" data-act="nSeq">▶ まだの人を順番に作る</button><div class="hint" style="margin-top:6px">質問に答えて、ボタンを押していくだけでできます。</div>' : list.length ? '<div class="s-done">✅ 全員できています</div>' : ''}
-    <div class="s-list">${order.map(row).join('') || '<div class="empty">対象の患者さんはいません</div>'}</div>
-    <div style="margin-top:16px"><button data-act="sAddP">➕ 新しい患者さんを追加</button></div>`;
+    <div class="s-list">${order.map(row).join('') || '<div class="empty">対象の患者さんはいません</div>'}</div>`;
 }
 function viewDoctorSimple(){
   ui.fT = '';
@@ -2529,34 +2522,7 @@ function viewDoctorSimple(){
     <div class="s-list">${D.late.map(p => row(p, true)).join('')}${D.due.map(p => row(p, false)).join('')}</div>
     ${D.made.length ? `<div class="s-h">できている報告書（${D.made.length}枚）</div><div class="s-list" style="margin-top:4px">${D.made.map(madeRow).join('')}</div>` : ''}`;
 }
-function openSimpleAdd(){
-  const facs = [...new Set(S.patients.map(p => p.facility).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
-  const th = (S.patients.find(p => p.active && p.therapist) || {}).therapist || STAFF;
-  dlg.innerHTML = `<div class="dlg-h">新しい患者さんを追加<button class="x" data-close>✕</button></div>
-    <div class="dlg-b sadd">
-      <label>お名前</label><input type="text" id="saName" placeholder="例）山田 花子" autocomplete="off">
-      <label>施設名（ご自宅の方は「個人」）</label><input type="text" id="saFac" list="saFacs" placeholder="押すと今までの施設名が出ます" autocomplete="off"><datalist id="saFacs">${facs.map(x => `<option value="${esc(x)}">`).join('')}${facs.includes('個人') ? '' : '<option value="個人">'}</datalist>
-      <label>訪問する曜日（押して選ぶ・いくつでも）</label><div class="sa-btns">${WEEK.slice(0, 6).map((w, i) => `<button type="button" data-sad="${i}">${w}</button>`).join('')}</div>
-      <label>ケアマネに日報を出しますか？</label><div class="sa-btns"><button type="button" data-sacm="1">出す</button><button type="button" data-sacm="0" class="on">出さない</button></div>
-      <div class="hint" style="margin-top:14px">病院・医師・同意書などは、事務所で入れます。</div>
-    </div>
-    <div class="dlg-f"><span class="spacer"></span><button data-close>やめる</button><button class="primary big" id="saSave">追加する</button></div>`;
-  dlg.querySelectorAll('[data-close]').forEach(b => b.onclick = () => dlg.close());
-  dlg.querySelectorAll('[data-sad]').forEach(b => b.onclick = () => b.classList.toggle('on'));
-  dlg.querySelectorAll('[data-sacm]').forEach(b => b.onclick = () => dlg.querySelectorAll('[data-sacm]').forEach(x => x.classList.toggle('on', x === b)));
-  $('#saSave').onclick = () => {
-    const name = $('#saName').value.trim(), fac = $('#saFac').value.trim();
-    if (!name){ alert('お名前を入れてください'); return $('#saName').focus(); }
-    if (S.patients.some(p => nmKey(p.name) === nmKey(name)) && !confirm(`「${name}」さんは、もう登録されています。それでも追加しますか？`)) return;
-    const days = [...dlg.querySelectorAll('[data-sad].on')].map(b => +b.dataset.sad), cm = dlg.querySelector('[data-sacm="1"]').classList.contains('on');
-    const ords = S.patients.filter(p => p.mx && p.mx.order != null).map(p => +p.mx.order);
-    const np = normalize({ patients:[{ id:uid('p'), name, facility:fac, therapist:th, findings:{}, sites:SITES.slice(), visitDays:days, caremane:cm, henkei:false, active:true, nippoOn:true,
-      goal:'', policy:'', disease:'', addedBy:STAFF || '事務所', addedAt:todayStr(), mx:{ group:MX_DEF_GROUP, order:(ords.length ? Math.max(...ords) : 0) + 1 } }] }).patients[0];
-    commit(() => S.patients.push(np), `${name} さんを追加しました（事務所にも届きます）`);
-    dlg.close();
-  };
-  dlg.showModal(); setTimeout(() => $('#saName').focus(), 50);
-}
+// 施術者のアプリから新しい患者を足す機能はなくした（本人 2026-12-19）。患者は事務所で登録して、施術者に届ける
 // 施術者用：事務所向けのボタンや長い説明を隠す
 function simplePrune(){
   const m = $('#main');
@@ -3738,6 +3704,7 @@ function sizePV(){
 
 /* ---------- 患者の編集 ---------- */
 function openPatient(id){
+  if (!id && STAFF) return;   // 施術者は新しい患者を足さない
   const isNew = !id, p = isNew ? normalize({ patients:[{ id:uid('p'), name:'', facility:'', therapist:STAFF, findings:{}, sites:SITES.slice(), visitDays:[], caremane:false, henkei:false, active:true, goal:'', policy:'', disease:'' }] }).patients[0] : clone(P.get(id));
   const d = p.doctor || {}, b = d.birth || [];
   const chipsDays = WEEK.map((w, i) => `<button type="button" class="chip ${p.visitDays.includes(i) ? 'on' : ''}" data-day="${i}">${w}</button>`).join('');
@@ -4808,7 +4775,7 @@ function openMaruImport(parsed, fileName){
     return { ...r, pid:p ? p.id : o ? (sp(o.therapist) ? '__doer:' + o.id : '__th:' + o.id) : STAFF ? '__skip' : '__new', other:o || null }; });
   // 担当が空欄の人は、この表の施術者を担当にする。ほかの人が担当の人は「施術はこの表の人・請求は今の担当のまま」にする（請求の都合で表を移しているため）
   const thName = STAFF || th;
-  const opts = r => `<option value="__skip" ${r.pid === '__skip' ? 'selected' : ''}>取り込まない</option><option value="__new" ${r.pid === '__new' ? 'selected' : ''}>＋ 新しい患者として追加</option>${r.other && sp(r.other.therapist) ? `<option value="__doer:${r.other.id}" ${r.pid === '__doer:' + r.other.id ? 'selected' : ''}>${esc(r.other.name)}（施術は ${esc(thName)}・〇×表と書類は ${esc(sp(r.other.therapist))} のまま）</option>` : ''}${r.other ? `<option value="__th:${r.other.id}" ${r.pid === '__th:' + r.other.id ? 'selected' : ''}>${esc(r.other.name)}（${sp(r.other.therapist) ? `担当を ${esc(r.other.therapist)} → ${esc(thName)} に変える` : `担当が空欄 → ${esc(thName)} にする`}）</option>` : ''}${pool.map(p => `<option value="${p.id}" ${r.pid === p.id ? 'selected' : ''}>${esc(p.name)}${p.active ? '' : '（終了）'}</option>`).join('')}`;
+  const opts = r => `<option value="__skip" ${r.pid === '__skip' ? 'selected' : ''}>取り込まない</option>${STAFF ? '' : `<option value="__new" ${r.pid === '__new' ? 'selected' : ''}>＋ 新しい患者として追加</option>`}${r.other && sp(r.other.therapist) ? `<option value="__doer:${r.other.id}" ${r.pid === '__doer:' + r.other.id ? 'selected' : ''}>${esc(r.other.name)}（施術は ${esc(thName)}・〇×表と書類は ${esc(sp(r.other.therapist))} のまま）</option>` : ''}${r.other ? `<option value="__th:${r.other.id}" ${r.pid === '__th:' + r.other.id ? 'selected' : ''}>${esc(r.other.name)}（${sp(r.other.therapist) ? `担当を ${esc(r.other.therapist)} → ${esc(thName)} に変える` : `担当が空欄 → ${esc(thName)} にする`}）</option>` : ''}${pool.map(p => `<option value="${p.id}" ${r.pid === p.id ? 'selected' : ''}>${esc(p.name)}${p.active ? '' : '（終了）'}</option>`).join('')}`;
   const nOk = rows.filter(r => !r.pid.startsWith('__')).length;
   openDialog('〇×表の取り込み', `<div style="width:min(780px,92vw)">
     <div class="hint">「${esc(fileName)}」（シート：${esc(parsed.sheet)}）を読みました。Excelのファイルは変更しません。</div>
@@ -5053,7 +5020,7 @@ const ACT = {
     const p = P.get(r.pid); if (!confirm(`ルート表の変更を事務所に送りますか？\n${p ? p.name + '様　' : name ? name + '様　' : ''}${r.text.trim()}${r.from ? '（' + mdS(r.from) + 'から）' : ''}`)) return;
     jcSendRow('rchg', { pid:r.pid, name, text:r.text.trim(), from:r.from }); if (jcHead(ui.jm, STAFF).route) jcSetHead(ui.jm, STAFF, { route:'' }); ui.rc = { pid:'', text:'', from:'' }; render(); },
   jcNSend: () => { const n = ui.nw || {}; if (!n.pid) return alert('患者さんを選んでください'); let name = '';
-    if (n.pid === '__other'){ name = (prompt('お名前を入れてください（先にホームの「新しい患者さんを追加」で登録すると、選べるようになります）') || '').trim(); if (!name) return; }
+    if (n.pid === '__other'){ name = (prompt('お名前を入れてください') || '').trim(); if (!name) return; }
     const p = P.get(n.pid); if (!confirm(`${p ? p.name : name}様が変形徒手矯正で始まったことを、事務所に知らせますか？`)) return;
     jcSendRow('new', { pid:n.pid, name, from:n.from }); ui.nw = { pid:'', from:'' }; render(); },
   jcRDel: id => { if (confirm('この連絡を取り消しますか？')) commit(() => { S.jc = S.jc.filter(x => x.id !== id); }, '取り消しました'); },
@@ -5130,7 +5097,6 @@ const ACT = {
   xCell: v => mxToggle(v), xAllO: v => mxAllO(v), xAllOAll: () => mxAllOAll(),
   xAdd: v => { const ords = S.patients.filter(p => p.mx && p.mx.order != null).map(p => +p.mx.order); commit(() => { S.patients.find(p => p.id === v).mx = { regNo:(S.patients.find(p => p.id === v) || {}).karte || '', group:MX_DEF_GROUP, order:(ords.length ? Math.max(...ords) : 0) + 1 }; }); openMaruInfo(v); }, xInfo: v => openMaruInfo(v), xImport: () => mxPickFile(), xFromDb: () => mxFromDropbox(), xSave: () => mxSave(),
   ...ROUTE_ACTS,
-  sAddP: () => openSimpleAdd(),
   xEnd: v => { if (!STAFF) openEnd(v); },
   monNew: () => monNew(STAFF || ui.monT || ''),
   monOpen: v => { const m = monOf(v); if (!m) return; ui.monId = v; ui.tab = 'mon'; if (!STAFF && !m.seen) commit(() => { monOf(v).seen = todayStr(); }); else render(); window.scrollTo(0, 0); },
