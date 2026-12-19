@@ -277,6 +277,13 @@ table.jc td.jc-x{-webkit-print-color-adjust:exact;print-color-adjust:exact;backg
 .pay-doc table.list.pay td{white-space:nowrap}
 button.star{border:1px solid var(--line);background:#fff;border-radius:6px;padding:1px 8px;min-width:34px;cursor:pointer;font-size:14px}
 button.star.on{background:#fff7d1;border-color:#e0b800}
+.pay-in{overflow-x:auto}.pay-in table.list.pay td{white-space:nowrap}
+.pay-n{font-size:18px;font-weight:700;padding:6px 10px;border:2px solid var(--accent);border-radius:10px;background:#fff;white-space:nowrap}.pay-n small{font-size:13px;font-weight:400;color:var(--muted)}
+.pl-g{display:flex;justify-content:space-between;gap:8px;background:#f3f5f8;padding:8px 10px;border-radius:8px;margin-top:10px;font-size:16px}.pl-g:first-child{margin-top:0}.pl-g.tot{background:#fff;border-top:2px solid var(--ink);border-radius:0;font-size:19px}
+.pl-r{display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line)}.pl-nm{flex:1;min-width:0}.pl-nm b{display:block;font-size:17px}.pl-nm small{display:block;font-size:13px;color:var(--muted)}.pl-a{min-width:78px;text-align:right;font-size:16px;font-weight:700;white-space:nowrap}
+.pl-x{padding:10px 2px;border-bottom:1px solid var(--line)}.pl-x input[type=text]{width:100%;font-size:16px}.pl-x>div{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}.pl-x input[type=number]{width:100px;font-size:16px;text-align:right}.pl-x .pl-a{margin-left:auto}
+.qcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;max-width:520px}.qcal div{text-align:center;color:var(--muted);font-size:14px}
+.qcal button{display:flex;flex-direction:column;align-items:center;padding:4px 0!important;min-height:54px;border-radius:8px;background:#fff;border:1px solid var(--line2)}.qcal button small{font-size:13px}.qcal button b{font-size:21px;line-height:1.1}.qcal button.sun small{color:#c0392b}.qcal button.vd{background:#eef4ff}.qcal button.o{border:2px solid var(--accent)}.qcal button.o b{color:var(--accent)}.qcal button.x{border:2px solid var(--danger)}.qcal button.x b{color:var(--danger)}.qcal button:disabled{opacity:.75}
 .inv-wrap{background:#e9ecef;padding:10px;border-radius:10px;overflow:auto}
 .inv-wrap .doc.inv{zoom:.62;margin:0 auto;box-shadow:0 2px 10px rgba(0,0,0,.15)}
 .doc.inv{font-family:"MS Mincho","Yu Mincho",serif;padding:22mm 20mm}
@@ -1885,18 +1892,18 @@ function payInfoParse(sheets){
     return got;
 }
 // 計算表（画面と印刷で同じ）
-function payTable(c, edit){
-  const C = S.payConf;
+function payTable(c, edit){   // edit：true＝設定も直す（事務所）／'adj'＝事務所／'staff'＝施術者（回数・そのほかの行）／false＝見るだけ・印刷
+  const C = S.payConf, st = edit === 'staff', aj = st ? 'qadj' : 'padj';
   const row = r => `<tr><td>${esc(r.fac)}</td><td>${esc(mxName(r.p))}${r.hk ? `(変)${r.hk}` : ''}${r.warn && !STAFF ? ' <span class="tag warn">部位数が空</span>' : ''}${r.noOff && !STAFF ? ' <span class="tag warn">施術所が空</span>' : ''}${edit === true && (/^個人/.test(r.fac || '個人') || S.payBld[r.p.id]) ? ` <input type="text" data-pbld="${r.p.id}" value="${esc(S.payBld[r.p.id] || '')}" placeholder="同じ家の名前" title="同じ家・同じ建物の人どうしは、同じ名前を入れると1か所として数えます" style="width:90px;font-size:12px">` : ''}</td>${!STAFF && edit ? `<td class="c"><button class="star ${r.star ? 'on' : ''}" data-act="pStar" data-v="${r.p.id}" title="押すと★（明細書発行料の対象）を付けたり外したりします">${r.star ? '★' : r.sei ? '生' : '－'}</button></td>` : `<td class="c">${r.star ? '★' : r.sei ? '生' : '－'}</td>`}<td class="c">${r.ma || ''}</td><td class="c">${r.hk || ''}</td><td class="c">${!STAFF && edit ? `<button class="star ${r.on ? 'on' : ''}" data-act="pOn" data-v="${r.p.id}" title="押すと温罨法の あり・なし を変えます（この患者さんの毎月の計算に使います）">${r.on ? '1' : '－'}</button>` : r.on || ''}</td>
-    <td class="num">${yen(r.unit)}</td><td class="c"><b>${r.n}</b></td>${r.v.map(n => `<td class="c">${n || ''}</td>`).join('')}
+    <td class="num">${yen(r.unit)}</td><td class="c">${st ? payNBtn(r) : `<b>${r.n}</b>`}</td>${r.v.map(n => `<td class="c">${n || ''}</td>`).join('')}
     <td class="c">${edit === true ? `<input type="number" data-prate="${r.p.id}" value="${Math.round(r.rate * 1000) / 10}" style="width:52px;${S.payRates[c.th + '|' + r.p.id] != null ? 'background:#fff3c4' : ''}">` : pct(r.rate)}</td><td class="num">${yen(r.sales)}</td><td class="num">${yen(r.pay)}</td></tr>`;
   return `<table class="list pay"><thead><tr><th>施設名</th><th>名前</th><th>一般★</th><th>ﾏｯｻｰｼﾞ<br>部位数</th><th>変形徒手<br>部位数</th><th>温罨法</th><th>施術単価</th><th>施術回数</th><th>訪問1<br>(1人)</th><th>訪問2<br>(2人)</th><th>訪問3<br>(3〜9人)</th><th>訪問4<br>(10人〜)</th><th>歩合率</th><th>保険売上<br>(100%)</th><th>歩合額</th></tr>
     <tr class="sub"><td></td><td></td><td></td><td class="c">${C.ma}</td><td class="c">${C.hk}</td><td class="c">${C.on}</td><td></td><td></td>${C.v.map(n => `<td class="c">${n}</td>`).join('')}<td></td><td></td><td></td></tr></thead><tbody>
     ${c.groups.map(g => `<tr class="g"><td colspan="13">【${esc(g.name)}】</td><td class="num">${yen(g.rows.reduce((a, r) => a + r.sales, 0))}</td><td class="num">${yen(g.rows.reduce((a, r) => a + r.pay, 0))}</td></tr>${g.rows.map(row).join('')}`).join('')}
     ${c.extra.map(x => `<tr><td colspan="2">${x.t}</td><td colspan="10" class="hint">${x.k === 'rep' && edit && !STAFF ? `<input type="number" min="0" data-prep="${esc(c.th)}" value="${x.n}" style="width:60px;text-align:right"> 枚 × ${C.report}円（${+shiftMonth(c.mk, 1).slice(5)}/1付同意書）<span class="hint">　事務所で入れてください（参考：アプリの医師向け報告書は ${payReportsAuto(c.th, c.mk)} 枚）</span>` : x.sub}</td><td class="c">${pct(x.rate)}</td><td class="num">${yen(x.a)}</td><td class="num">${yen(x.a * x.rate)}</td></tr>`).join('')}
-    ${c.adj.map(x => `<tr><td colspan="2">${edit ? `<input type="text" data-padj="${x.i}" data-k="t" value="${esc(x.t)}" placeholder="例）休みの人分・自費・マッサージのみ" style="width:100%">` : esc(x.t)}</td><td colspan="10">${edit ? `<button class="small danger" data-act="pDel" data-v="${x.i}">この行を消す</button>` : ''}</td><td class="c">${pct(x.rate)}</td>
-      <td class="num">${edit ? `<input type="number" data-padj="${x.i}" data-k="a" value="${+x.a || 0}" style="width:90px;text-align:right">` : yen(+x.a || 0)}</td><td class="num">${yen((+x.a || 0) * x.rate)}</td></tr>`).join('')}
-    ${edit ? '<tr><td colspan="15"><button class="small" data-act="pAdd">＋ そのほかの行を足す（休みの人分・自費・マッサージのみの日など。売上(100%)の金額を入れる・引くときはマイナス）</button></td></tr>' : ''}
+    ${c.adj.map(x => `<tr><td colspan="2">${edit ? `<input type="text" data-${aj}="${x.i}" data-k="t" value="${esc(x.t)}" placeholder="例）休みの人分・自費・マッサージのみ" style="width:100%">` : esc(x.t)}</td><td colspan="10">${edit ? `<button class="small danger" data-act="${st ? 'qDel' : 'pDel'}" data-v="${x.i}">この行を消す</button>` : ''}</td><td class="c">${pct(x.rate)}</td>
+      <td class="num">${edit ? `<input type="number" data-${aj}="${x.i}" data-k="a" value="${+x.a || 0}" style="width:90px;text-align:right">` : yen(+x.a || 0)}</td><td class="num">${yen((+x.a || 0) * x.rate)}</td></tr>`).join('')}
+    ${edit ? `<tr><td colspan="15"><button class="small" data-act="${st ? 'qAdd' : 'pAdd'}">＋ そのほかの行を足す（休みの人分・自費・マッサージのみの日など。売上(100%)の金額を入れる・引くときはマイナス）</button></td></tr>` : ''}
     <tr class="tot"><td colspan="7">合計</td><td class="c">${c.n}</td><td colspan="5"></td><td class="num">${yen(c.sales)}</td><td class="num"><b>${yen(c.pay)}</b></td></tr></tbody></table>`;
 }
 function payPageHTML(th, mk){
@@ -1951,34 +1958,47 @@ function invoiceHTML(th, mk, amount, info, half){
       <tr><td class="r">合計</td><td class="num">${yen(amount)}</td></tr><tr><td class="r">消費税（内税）</td><td class="num">${yen(tax)}</td></tr></table>
     <div class="inv-bank">振込先：${esc(info.bank || '')}</div></div>`;
 }
+// 委託費の請求の画面（本人 2026-12-19「請求書の画像は事務所に届けばよい。施術者は内訳だけ」「内訳はこの画面でも変更できるように」）
+const payNBtn = r => `<button class="pay-n" data-act="qDays" data-v="${r.p.id}" aria-label="${esc(r.p.name)} 様の施術した日を直す">${r.n}<small>回 ✎</small></button>`;
+function payListS(c){   // スマホ：横にずらさなくても見られる形
+  const v = r => r.v.map((n, i) => n ? `訪問${i + 1}×${n}` : '').filter(Boolean).join('　');
+  return `${c.groups.map(g => `<div class="pl-g"><b>${esc(g.name)}</b><span>${yen(g.rows.reduce((a, r) => a + r.pay, 0))}円</span></div>${g.rows.map(r => `<div class="pl-r"><div class="pl-nm"><b>${esc(mxName(r.p))}</b><small>${esc(r.fac)}</small><small>単価 ${yen(r.unit)}円${v(r) ? '　' + v(r) : ''}　${pct(r.rate)}</small></div>${payNBtn(r)}<div class="pl-a">${yen(r.pay)}円</div></div>`).join('')}`).join('')}
+    <div class="pl-g"><b>そのほか</b></div>
+    ${c.extra.map(x => `<div class="pl-r"><div class="pl-nm"><b>${x.t}</b><small>${x.sub}　${pct(x.rate)}</small></div><div class="pl-a">${yen(x.a * x.rate)}円</div></div>`).join('')}
+    ${c.adj.map(x => `<div class="pl-x"><input type="text" data-qadj="${x.i}" data-k="t" value="${esc(x.t)}" placeholder="例）休みの人分・自費"><div><label>売上 <input type="number" data-qadj="${x.i}" data-k="a" value="${+x.a || 0}"> 円</label><button class="small danger" data-act="qDel" data-v="${x.i}">消す</button><span class="pl-a">${yen((+x.a || 0) * x.rate)}円</span></div></div>`).join('')}
+    <button data-act="qAdd" style="margin:10px 0">＋ そのほかの行を足す</button><div class="hint" style="font-size:14px">休みの人分・自費・マッサージのみの日など、〇×表から計算できない分です。売上(100%)の金額を入れます（引くときはマイナス）。</div>
+    <div class="pl-g tot"><b>合計　${c.n}回</b><span>${yen(c.pay)}円</span></div>`;
+}
+function openPayDays(pid){   // 1人分の、その月の施術した日（〇×表と同じ物を直す）
+  const p = P.get(pid), mk = ui.pmonth; if (!p) return;
+  const lock = mxLockedS(mk), r = maruOf(pid, mk) || { d:{} }, row = withPayStaff(() => payCalc(STAFF, mk)).all.find(x => x.p.id === pid), f = new Date(mk + '-01T00:00').getDay();
+  const cells = Array.from({ length:daysIn(mk) }, (_, i) => { const d = i + 1, v = r.d[d] || '', w = (f + i) % 7;
+    return `<button data-qd="${d}" class="${v === '〇' ? 'o' : v === '×' ? 'x' : ''} ${w === 0 ? 'sun' : ''} ${p.visitDays.includes(wdIx(`${mk}-${String(d).padStart(2, '0')}`)) ? 'vd' : ''}" ${lock ? 'disabled' : ''} aria-label="${d}日 ${v || '空き'}"><small>${d}</small><b>${v}</b></button>`; }).join('');
+  openDialog(`${esc(p.name)} 様　${+mk.slice(5)}月に施術した日`, `<div style="font-size:16px;margin-bottom:10px">${lock ? mxLockMsg(mk) : '日にちを押すと 〇 → × → 空き と変わります。〇×表も同じように変わります。'}</div>
+    <div class="qcal">${'日月火水木金土'.split('').map(w => `<div>${w}</div>`).join('')}${'<span></span>'.repeat(f)}${cells}</div>
+    <div style="font-size:18px;margin-top:12px">〇 <b>${row ? row.n : 0}</b> 回　歩合額 <b>${yen(row ? row.pay : 0)}</b> 円</div>`, '<button class="primary" data-close>閉じる</button>');
+  dlg.querySelectorAll('[data-qd]').forEach(b => b.onclick = () => { const y = dlg.querySelector('.dlg-b').scrollTop; mxToggle(pid + '|' + b.dataset.qd, mk); openPayDays(pid); dlg.querySelector('.dlg-b').scrollTop = y; });
+}
 function viewPayStaff(){
   if (!ui.pmonth) ui.pmonth = payStaffMonth();
   const mk = ui.pmonth, m = +mk.slice(5), M = S.payMine;
-  const nav = `<div class="toolbar">${monthNav('pmonth')}<span class="spacer"></span>${M && !M.man ? '<button data-act="qPrint">🖨 請求書を印刷</button>' : ''}</div>`;
-  if (!M) return connectNote() + nav + '<div class="card" style="font-size:17px">まだ委託費の計算に使う物（歩合率など）が事務所から届いていません。事務所とつながると、ここで請求書を作れます。</div>';
+  const nav = `<div class="toolbar">${monthNav('pmonth')}<span class="spacer"></span>${M && !M.man ? '<button data-act="qPrintPay">🖨 内訳を印刷</button>' : ''}</div>`;
+  if (!M) return connectNote() + nav + '<div class="card" style="font-size:17px">まだ委託費の計算に使う物（歩合率など）が事務所から届いていません。事務所とつながると、ここで請求できます。</div>';
   if (M.man) return nav + '<div class="card" style="font-size:17px">委託費の金額は、事務所で決めています。</div>';
   if (!(M.others || {})[mk] && mk < shiftMonth(monthKey(new Date()), -2)) return nav + '<div class="card" style="font-size:17px">この月は古いため、ここでは計算できません（今月と、その前の2か月分だけです）。</div>';
-  const c = withPayStaff(() => payCalc(STAFF, mk)), amt = reqAmt(c.pay, M.half), q = payReq(mk) || {}, sub = q.sub, info = payInfo(STAFF);
+  const c = withPayStaff(() => payCalc(STAFF, mk)), amt = reqAmt(c.pay, M.half), q = payReq(mk) || {}, sub = q.sub;
   const changed = sub && sub.amount !== amt;
   const state = sub ? `<div class="subm done"><span class="ic">✅</span><div><b>${m}月分の委託費を事務所に請求しました</b><div class="sub">${mdS(sub.at)} に提出　請求額 ${yen(sub.amount)}円</div>
         ${changed ? `<div class="sub" style="color:var(--danger)">提出のあとで内容が変わりました（今の計算では ${yen(amt)}円）。もう一度提出してください。</div>` : ''}</div>
         ${changed ? '<button class="primary" data-act="qSend">もう一度提出する</button>' : ''}<button data-act="qUnsend">提出を取り消す</button></div>`
-    : `<div class="subm"><span class="ic">💴</span><div><b>${m}月分の委託費の請求</b><div class="sub">${m}月に施術した分です。${m}月の末までに提出してください（請求書の日付は${+shiftMonth(mk, 1).slice(5)}月1日、振込は${+shiftMonth(mk, 1).slice(5)}月20日）。<br>〇×表がそろったら、下の請求書と内訳を確かめて、事務所に提出してください。事務所でも計算して、照らし合わせます。</div></div>
+    : `<div class="subm"><span class="ic">💴</span><div><b>${m}月分の委託費の請求</b><div class="sub">${m}月に施術した分です。${m}月の末までに提出してください（請求書の日付は${+shiftMonth(mk, 1).slice(5)}月1日、振込は${+shiftMonth(mk, 1).slice(5)}月20日）。<br>〇×表がそろったら、下の内訳を確かめて、事務所に提出してください。請求書は、提出すると事務所に届きます。</div></div>
         <button class="primary big" data-act="qSend">事務所に提出する（請求）</button></div>`;
-  const adj = (q.adj || []).map((x, i) => `<tr><td><input type="text" data-qadj="${i}" data-k="t" value="${esc(x.t || '')}" placeholder="例）休みの人分・自費・マッサージのみ" style="width:100%"></td>
-      <td><input type="number" data-qadj="${i}" data-k="a" value="${+x.a || 0}" style="width:110px;text-align:right"> 円</td><td><button class="small danger" data-act="qDel" data-v="${i}">消す</button></td></tr>`).join('');
-  const row = (label, v) => `<tr><th style="text-align:left;white-space:nowrap;width:6em">${label}</th><td>${v ? esc(v) : '<span class="hint">（まだ入っていません）</span>'}</td></tr>`;
   return `${connectNote()}${nav}${state}
     <div class="card" style="font-size:17px">${m}月分の請求額　<b style="font-size:26px">${yen(amt)}</b> 円${M.half ? `<span class="hint">（歩合額 ${yen(c.pay)}円の半分）</span>` : ''}
       <span class="hint">　施術 ${c.n} 回・歩合率 ${pct(c.rate)}</span></div>
-    <div class="pay-staff">
-      <div><h3>請求書${M.half ? '（2枚・同じ金額）' : ''}</h3>${payInfos(STAFF, M.half).map(i => `<div class="inv-wrap" style="margin-bottom:10px">${invoiceHTML(STAFF, mk, amt, i, M.half)}</div>`).join('')}</div>
-      <div><h3>請求書に書く内容</h3>${payInfos(STAFF, M.half).map((info, i, a) => `<div class="card">${a.length > 1 ? `<b>${i + 1}人目</b>` : ''}<table class="list" style="font-size:16px"><tbody>${row('郵便番号', info.zip)}${row('住所', info.addr)}${info.yago ? row('屋号', info.yago) : ''}${row('お名前', info.name)}${row('振込先', info.bank)}</tbody></table>${i < a.length - 1 ? '</div>' : ''}`).join('')}
-        <div class="hint">事務所で入れています。ちがう所があれば、事務所に伝えてください。</div></div>
-        <h3>そのほかの行</h3><div class="card"><div class="hint">休みの人分・自費・マッサージのみの日など、〇×表から計算できない分です。売上(100%)の金額を入れます（引くときはマイナス）。</div>
-        <table class="list"><tbody>${adj || '<tr><td class="hint">ありません</td></tr>'}</tbody></table><button class="small" data-act="qAdd">＋ 行を足す</button></div></div></div>
-    <div class="toolbar" style="margin:18px 0 6px"><h3 style="margin:0">請求の内訳（歩合計算表）</h3><span class="spacer"></span><button data-act="qPrintPay">🖨 内訳を印刷</button></div>
-    <div class="pay-doc">${withPayStaff(() => payPageHTML(STAFF, mk))}</div>
+    <h3 style="margin:18px 0 6px">請求の内訳</h3>
+    <div class="hint" style="font-size:15px;margin-bottom:8px">${mxLockedS(mk) ? `${m}月分は提出済みなので、回数は直せません。` : '回数がちがうときは、回数のボタンを押すと、その場で施術した日を直せます（〇×表も同じように変わります）。'}</div>
+    <div class="card pay-in">${withPayStaff(() => innerWidth < 760 ? payListS(c) : payTable(c, 'staff'))}</div>
     <div class="hint" style="margin-top:6px;font-size:15px">回数は〇×表の「〇」から数えます。訪問1〜4は、その日・同じ建物で施術した人数で決まります（セリオ治療院・セリオ上里の患者は、ほかの施術者の人数も合わせて数えます）。部位数や区分がちがうときは、事務所に連絡してください。</div>`;
 }
 // 事務所：届いた請求と、事務所の計算を照らし合わせる
@@ -1995,10 +2015,11 @@ function payCompareHTML(th, mk, c){
   return `<div class="card" style="margin:8px 0;background:${same ? '#f1faf3' : '#fff6f0'}"><b>照らし合わせ</b>　施術者の請求 <b>${yen(sub.amount)}</b>円（${mdS(sub.at)} 提出）／ 事務所の計算 <b>${yen(amtO)}</b>円
       ${same ? '<span class="tag ok">一致</span>' : `<span class="tag warn">差 ${sub.amount - amtO >= 0 ? '+' : ''}${yen(sub.amount - amtO)}円</span>`}
       ${chk ? `<span class="tag ok">照らし合わせ済み（${mdS(chk)}）</span>` : ''}<button class="small" data-act="pChk" data-v="${esc(th)}">${chk ? '照らし合わせ済みを外す' : '照らし合わせ済みにする'}</button>
-      <button class="small" data-act="pInv" data-v="${esc(th)}">🖨 届いた請求書を印刷</button>
-      ${diffs.length || ex.length ? `<table class="list" style="margin-top:6px"><thead><tr><th>ちがう所</th><th>回数（事務所）</th><th>回数（請求）</th><th>歩合額（事務所）</th><th>歩合額（請求）</th><th>差</th></tr></thead><tbody>${diffs.join('')}${ex.join('')}</tbody></table>`
+            ${diffs.length || ex.length ? `<table class="list" style="margin-top:6px"><thead><tr><th>ちがう所</th><th>回数（事務所）</th><th>回数（請求）</th><th>歩合額（事務所）</th><th>歩合額（請求）</th><th>差</th></tr></thead><tbody>${diffs.join('')}${ex.join('')}</tbody></table>`
         : same ? '' : '<div class="hint">患者ごとの回数・金額は同じです（率や単価のちがいかもしれません）。</div>'}
-      ${!same && sub.at < todayStr() ? '<div class="hint">提出のあとに〇×表や設定が変わった場合も、差が出ます。</div>' : ''}</div>`;
+      ${!same && sub.at < todayStr() ? '<div class="hint">提出のあとに〇×表や設定が変わった場合も、差が出ます。</div>' : ''}
+      <div class="toolbar" style="margin:12px 0 6px"><b>届いた請求書</b><button class="small" data-act="pInv" data-v="${esc(th)}">🖨 請求書を印刷</button>${payInfos(th).some(i => !i.name || !i.bank) ? '<span class="tag warn">お名前・振込先が入っていません（下の「請求書に書く内容」に入れてください）</span>' : ''}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px">${payInfos(th).map(i => `<div class="inv-wrap">${invoiceHTML(th, mk, sub.amount, i, payHalf(th))}</div>`).join('')}</div></div>`;
 }
 
 /* ================= 画面 ================= */
@@ -2591,7 +2612,7 @@ function viewHome(){
     ${(() => { const n = S.mon.filter(monWait).length; return card('mon', '🩺', '問診シート（体験会）', n ? `📨 事務所から ${n}件 届いています（未記入）` : '体験会のときに書いて、事務所に送ります', n); })()}
     ${card('end', '🏁', '終了を報告する', (() => { const n = S.patients.filter(p => p.active && p.end && p.end.fromStaff && p.endReport && !p.endReport.ok).length; return n ? `事務所の確認待ち ${n} 件` : '逝去・退所などで終わった方を事務所に知らせます'; })())}
     ${(() => { if (!S.payMine || payStaffOff()) return ''; const mk = payStaffMonth(), q = payReq(mk);
-      return card('pay', '💴', '委託費の請求', q && q.sub ? `${+mk.slice(5)}月分　✅ 事務所に提出しました（${mdS(q.sub.at)}）` : `${+mk.slice(5)}月分　請求書を作って事務所に提出します`, !(q && q.sub)); })()}
+      return card('pay', '💴', '委託費の請求', q && q.sub ? `${+mk.slice(5)}月分　✅ 事務所に提出しました（${mdS(q.sub.at)}）` : `${+mk.slice(5)}月分　内訳を確かめて事務所に提出します`, !(q && q.sub)); })()}
     <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。新しい担当の方が出ていないときや、担当の患者さんがちがうときは、事務所に連絡してください。</div>
     <div style="margin-top:18px">${submitCard()}</div></div>`;   // 提出のボタンは一番下（本人 2026-12-18）
 }
@@ -4448,8 +4469,8 @@ function mxAllO(pid){
     for (const d of add) if (!r.d[d]) r.d[d] = '〇';
   }, p.name + ' さんの予定日 ' + add.length + '日に〇を付けました');
 }
-function mxToggle(v){
-  const [pid, d] = v.split('|'), mk = ui.xmonth;
+function mxToggle(v, mk = ui.xmonth){
+  const [pid, d] = v.split('|');
   if (mxLockedS(mk)) return toast(mxLockMsg(mk));
   if (mxAfterEnd(P.get(pid) || {}, mk, +d) && !((maruOf(pid, mk) || {}).d || {})[d]) return toast('終了日（' + mdS(P.get(pid).end.date) + '）より後の日です');
   commit(() => {
@@ -5156,8 +5177,7 @@ const ACT = {
   hubGo: v => { if (HUB && HUB.go) return HUB.go(v); const t = v.split(':'); if (t[0] === 'docs'){ ui.tab = t[1]; render(); } },
   payEditOn: () => { ui.tab = 'pay'; ui.payEdit = true; render(); },
   payEditOff: () => { ui.payEdit = false; if (HUB && HUB.go) HUB.go('pay'); else render(); },
-  qSend: () => { const mk = ui.pmonth, m = +mk.slice(5), c = withPayStaff(() => payCalc(STAFF, mk)), amt = reqAmt(c.pay, S.payMine.half), info = payInfo(STAFF);
-    if (payInfos(STAFF, S.payMine.half).some(i => !i.name || !i.bank) && !confirm('請求書の「お名前」「振込先」が、まだ事務所で入っていません。このまま提出しますか？')) return;
+  qSend: () => { const mk = ui.pmonth, m = +mk.slice(5), c = withPayStaff(() => payCalc(STAFF, mk)), amt = reqAmt(c.pay, S.payMine.half);
     if (!confirm(`${m}月分の委託費 ${yen(amt)}円を、事務所に請求（提出）しますか？`)) return;
     payReqSet(mk, { sub:{ at:todayStr(), amount:amt, pay:c.pay, sales:c.sales, n:c.n, rate:c.rate,
       lines:c.all.map(r => ({ name:r.p.name, n:r.n, v:r.v, unit:r.unit, rate:r.rate, pay:r.pay })), extra:c.extra.map(x => ({ t:x.t, a:x.a })), adj:c.adj.map(x => ({ t:x.t, a:+x.a || 0 })) } }, `${m}月分の委託費を事務所に請求しました`); },
@@ -5169,7 +5189,7 @@ const ACT = {
   pStar: v => { const p = P.get(v); if (!p) return; const now = payStar(p), auto = !payIsSei(p);
     commit(() => { const a = { ...S.payAdj }; if (!now === auto) delete a['star|' + v]; else a['star|' + v] = now ? 0 : 1; S.payAdj = a; }, now ? '★を外しました（明細書発行料の対象外）' : '★を付けました（明細書発行料の対象）'); },
   pInfoXlsx: () => payInfoImport(),
-  qPrint: () => { const mk = ui.pmonth, c = withPayStaff(() => payCalc(STAFF, mk)); doPrint(invoicesHTML(STAFF, mk, reqAmt(c.pay, S.payMine.half), S.payMine.half)); },
+  qDays: id => openPayDays(id),
   pChk: th => commit(() => { const k = 'chk|' + ui.pmonth + '|' + th, a = { ...S.payAdj }; if (a[k]) delete a[k]; else a[k] = todayStr(); S.payAdj = a; }, '保存しました'),
   pInv: th => { const q = payReq(ui.pmonth, th); if (!q || !q.sub) return; doPrint(invoicesHTML(th, ui.pmonth, q.sub.amount, payHalf(th))); },
   homeCk: t => { homeCkTap(t); },
