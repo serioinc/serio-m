@@ -1279,11 +1279,34 @@ function suggestDays(p, mk, n = 3){
 }
 
 /* ================= 施術経過所見のコメント ================= */
-const SITE_GROUPS = { '右上肢':['右上肢','両上肢'], '左上肢':['左上肢','両上肢'], '右下肢':['右下肢','両下肢'], '左下肢':['左下肢','両下肢'], '体幹':['体幹','右腰部','左腰部','両腰部'] };
-function commentGroups(sites){
-  const gs = new Set((sites || SITES).flatMap(s => SITE_GROUPS[s] || []));
-  const list = S.commentList.filter(g => gs.has(g.group));
-  return list.length ? list : S.commentList;
+// 一覧（S.commentList）は部位ごと：通常＝「右上肢」、変形徒手矯正術＝「右上肢【変形】」（本人の作った90件、2026-12-19 に入れ替え）。
+// 変形徒手の同意書の人は、変形徒手の指示が出ている部位は【変形】の一覧だけから選ぶ。指示のない部位と、変形徒手でない人は通常の一覧だけ。
+const LIMBS = ['右上肢','左上肢','右下肢','左下肢'], HK_G = '【変形】';
+// 変形徒手の指示が出ている部位。[]＝変形徒手でない人、null＝変形徒手だが部位がまだ分からない人
+function hkSites(p){
+  if (!p.henkei) return [];
+  const a = LIMBS.filter(x => (p.henkeiSites || []).includes(x)); if (a.length) return a;
+  return p.henkeiParts >= 4 ? LIMBS.slice() : null;
+}
+// その部位で選べる一覧の名前
+function siteGroups(p, site){
+  const has = g => S.commentList.some(x => x.group === g && x.items.length), hk = hkSites(p), h = site + HK_G;
+  const out = hk && hk.includes(site) ? [h] : !hk && LIMBS.includes(site) ? [site, h] : [site];
+  const ok = out.filter(has); return ok.length ? ok : [site].filter(has);
+}
+// 事務所：同意書の写真の読み取り結果から、変形徒手の指示部位を患者に入れる（部位数がアプリと同じときだけ。手で直した物は、それより新しい同意書が来るまで変えない）
+function hkFromPhotos(){
+  if (STAFF || !window.CONSENT_READ || !CONSENT_READ.images || Sync.state !== 'on' || !Sync.lastSync) return;   // 共有の最新を読み込んだあとだけ
+  const by = new Map();
+  for (const [key, v] of Object.entries(CONSENT_READ.images)){ if (v.gone || !v.read) continue; const k = nk(v.name), c = by.get(k); if (!c || (v.date || '') > (c.date || '')) by.set(k, { key, ...v }); }
+  const todo = [];
+  for (const p of S.patients){
+    if (!p.active || !p.henkei) continue; const c = by.get(nk(p.name)); if (!c || p.henkeiSrc === c.key) continue;
+    const hk = LIMBS.filter(x => (c.read.変形徒手 || []).includes(x)); if (!hk.length || (p.henkeiParts && p.henkeiParts !== hk.length)) continue;
+    const hand = /^hand:(.+)/.exec(p.henkeiSrc || ''); if (hand && (c.date || '') <= hand[1]) continue;
+    todo.push({ id:p.id, hk, key:c.key });
+  }
+  if (todo.length) commit(() => { for (const t of todo){ const q = S.patients.find(x => x.id === t.id); if (q){ q.henkeiSites = t.hk; q.henkeiSrc = t.key; } } }, '', { noRender:dlg.open });
 }
 // 施術日・コメントの数＝週の訪問回数（週1→1つ、週2→2つ、週3以上→3つ。本人 2026-12-19）。ルート表の曜日を先に見る
 function nippoNeed(p, mk){
@@ -2398,7 +2421,7 @@ const mxLockedS = mk => !!STAFF && !!subOf(STAFF, mk);
 const mxLockMsg = mk => `${+mk.slice(5)}月分は提出済みなので、〇×表は直せません。直すときは事務所に連絡してください。`;
 // 事務所：その患者の〇×表（請求する施術者の表）が、その月は提出済みか
 const mxLockedRec = x => { const p = P.get(x.pid); if (!p) return false; const th = mxThList().find(t => mxIsOf(p, t)) || sp(p.therapist); return !!subOf(th, x.month); };
-const EXTRA_VIEWS = {}, AFTER_STAFF = [];
+const EXTRA_VIEWS = {}, AFTER_STAFF = [() => hkFromPhotos()];
 let maruNoteHook = () => '';
 function submitCard(){
   const now = new Date(), cur = monthKey(now), prev = shiftMonth(cur, -1);
@@ -2882,9 +2905,9 @@ function photoFixes(g){
   const hk = r.変形徒手 || [];
   if (hk.length && !p.henkei) out.push({ k:'hk', lb:'変形徒手矯正', a:'なし', b:'あり（' + hk.join('・') + '）', on:false,
     note:'写真の印をよく見てから✓を付けてください。変形徒手にすると、報告書が毎月になります（次の同意日' + (d.consentNext ? '：今は ' + jdate(d.consentNext) : '') + ' も確かめてください）。ルート表の種別も「変」にしてください',
-    apply:q => { q.henkei = true; q.henkeiParts = hk.length; } });
+    apply:q => { q.henkei = true; q.henkeiParts = hk.length; q.henkeiSites = LIMBS.filter(x => hk.includes(x)); q.henkeiSrc = g.cur.key; } });
   else if (hk.length && p.henkeiParts && hk.length !== p.henkeiParts) out.push({ k:'hkp', lb:'変形徒手の部位数', a:p.henkeiParts + '部位', b:hk.length + '部位（' + hk.join('・') + '）', on:false,
-    note:'写真で確かめてから✓を付けてください', apply:q => { q.henkeiParts = hk.length; } });
+    note:'写真で確かめてから✓を付けてください', apply:q => { q.henkeiParts = hk.length; q.henkeiSites = LIMBS.filter(x => hk.includes(x)); q.henkeiSrc = g.cur.key; } });
   return out;
 }
 function openPhotoFix(gk){
@@ -3643,7 +3666,7 @@ function viewSettings(){
       <label>メールアドレス</label><input type="text" data-off="${o.id}" data-k="email" value="${esc(o.email)}"></div>`).join('')}
     <div class="toolbar" style="margin-top:8px"><button data-act="offAdd">＋ 施術所を追加</button></div></div>
   </div><div>
-  <div class="card"><h3>施術経過所見のコメント一覧</h3><div class="hint">1行に1つ。部位ごとに分かれています（ここから自動で選ばれます）。</div>
+  <div class="card"><h3>施術経過所見のコメント一覧</h3><div class="hint">1行に1つ。部位ごとに分かれています（施術者が日報を作るときに、ここから選びます）。【変形】は、変形徒手の指示が出ている部位の人にだけ出ます。</div>
     ${S.commentList.map((g, i) => `<div class="q-sub"><b>${esc(g.group)}</b>（${g.items.length}件）</div><textarea rows="4" data-cg="${i}">${esc(g.items.join('\n'))}</textarea>`).join('')}</div>
   <div class="card"><h3>目標の一覧</h3><div class="hint">1行に1つ。患者の編集画面で選べます。</div><textarea rows="8" data-goals>${esc(S.goalList.join('\n'))}</textarea></div>
   ${STAFF ? '' : `<div class="card"><h3>データ</h3><div class="hint">取り込み元：${esc(S.meta.source || '')}</div>
@@ -3721,7 +3744,8 @@ function openPatient(id){
     <label>適用期間（自）</label><div><input type="date" id="e_cfrom" value="${esc(p.consent.from)}"> 〜 <b id="e_cto">${p.consent.from ? jdate(consentTo(p.consent.from)) : ''}</b> <span class="hint">（至）は自動計算</span></div>
     <label>要否</label><input type="text" id="e_youhi" value="${esc(p.consent.youhi)}" placeholder="例）深谷市">
     <label>温罨法</label><label style="text-align:left;color:var(--ink)"><input type="checkbox" id="e_on" ${payOn(p) ? 'checked' : ''}> 温罨法あり（委託費の計算に使います）</label>
-    <label>変形徒手矯正</label><div><label style="color:var(--ink)"><input type="checkbox" id="e_hk" ${p.henkei ? 'checked' : ''}> 変形徒手矯正を行う（報告書が毎月）</label>　部位数 <input type="number" id="e_hkp" value="${p.henkeiParts ?? ''}" style="width:60px"></div>
+    <label>変形徒手矯正</label><div><label style="color:var(--ink)"><input type="checkbox" id="e_hk" ${p.henkei ? 'checked' : ''}> 変形徒手矯正を行う（報告書が毎月）</label>　部位数 <input type="number" id="e_hkp" value="${p.henkeiParts ?? ''}" style="width:60px">
+      <div class="chips" id="e_hks" style="margin-top:6px"><span class="hint" style="align-self:center">変形徒手の指示部位</span>${LIMBS.map(x => `<button type="button" class="chip ${(hkSites(p) || []).includes(x) ? 'on' : ''}" data-hks="${x}">${x}</button>`).join('')}</div></div>
     <h4>個人日報（毎月同じ部分）</h4>
     <label>個人日報</label><label style="text-align:left;color:var(--ink)"><input type="checkbox" id="e_nip" ${p.nippoOn ? 'checked' : ''}> 個人日報を作る（「個人日報」の一覧に出す）</label>
     <label>傷病名</label><input type="text" id="e_dis" value="${esc(p.disease)}">
@@ -3741,6 +3765,8 @@ function openPatient(id){
     <label>次の同意日</label><div><input type="date" id="e_cn" value="${esc(d.consentNext || '')}"> <span class="hint">この日の2か月前の月末が報告書の締切</span></div>
     <label>メモ</label><input type="text" id="e_memo" value="${esc(p.memo)}">
   </div>`, `${isNew ? '' : '<button class="danger" id="e_del">削除</button>'}<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="e_save">保存</button>`);
+  const hks0 = [...dlg.querySelectorAll('#e_hks .chip.on')].map(c => c.dataset.hks).join();
+  dlg.querySelectorAll('#e_hks .chip').forEach(c => c.onclick = () => { c.classList.toggle('on'); const n = dlg.querySelectorAll('#e_hks .chip.on').length; if (n) $('#e_hk').checked = true; $('#e_hkp').value = n || ''; });   // 部位数も一緒に直す
   dlg.querySelectorAll('#e_days .chip, #e_sites .chip').forEach(c => c.onclick = () => c.classList.toggle('on'));
   $('#e_cfrom').oninput = e => { $('#e_cto').textContent = e.target.value ? jdate(consentTo(e.target.value)) : ''; };
   $('#e_copyPol').onclick = () => { $('#e_cont').value = $('#e_pol').value; };
@@ -3756,6 +3782,8 @@ function openPatient(id){
     p.sites = SITES.filter(s => dlg.querySelector(`#e_sites .chip.on[data-site="${s}"]`)); p.sitesLabel = sitesLabel(p.sites);
     p.caremane = $('#e_cm').checked; p.active = $('#e_act').checked; p.henkei = $('#e_hk').checked; p.nippoOn = $('#e_nip').checked;
     p.henkeiParts = $('#e_hkp').value ? +$('#e_hkp').value : null;
+    { const hks = [...dlg.querySelectorAll('#e_hks .chip.on')].map(c => c.dataset.hks); if (hks.join() !== hks0){ p.henkeiSites = hks; p.henkeiSrc = 'hand:' + todayStr(); }
+      else if (p.henkeiParts && (p.henkeiSites || []).length && p.henkeiSites.length !== p.henkeiParts) p.henkeiSites = []; }   // 部位数だけ直したときは、部位を選び直してもらう
     if ($('#e_on') && $('#e_on').checked !== !!payOn(p)) p.onpou = $('#e_on').checked;
     const cfrom = $('#e_cfrom').value;
     p.consent = { ...p.consent, hospital:$('#e_hosp').value.trim(), from:cfrom, to:consentTo(cfrom), youhi:$('#e_youhi').value.trim(), doctor:$('#e_dr').value.trim() || p.consent.doctor };
@@ -3853,7 +3881,7 @@ function drawNippoWiz(){
   <div class="q"><div class="q-t"><span class="n">1</span>施術日（${rows}日）を選んでください <button type="button" class="small" id="w_reday">🎲 選び直す</button></div>
     <div class="cal">${cal}</div><div class="hint" style="margin-top:4px">${maruDays(p.id, mk).length ? `青い枠＝〇×表で〇を付けた日（${maruDays(p.id, mk).length}日）` : `青い枠＝訪問曜日（${p.visitDays.length ? p.visitDays.map(d => WEEK[d]).join('・') : '未設定のため月〜土'}）`}。クリックで選ぶ／外す。${maruDays(p.id, mk).length && rec.days.some(d => d && !cand.has(d)) ? '<br><span style="color:var(--warn)">⚠ 〇×表で〇が付いていない日が選ばれています</span>' : ''}</div></div>
   <div class="q"><div class="q-t"><span class="n">2</span>施術経過所見　コメントを${rows}つ選んでください</div>
-    ${[0,1,2].slice(0, rows).map(crow).join('')}<div class="hint">${(n => rows > nippoNeed(p, mk) ? '' : n ? `週${n}回の訪問なので${Math.min(3, n)}つです。` : '訪問曜日が入っていないので、前の月と同じ数です。')(nippoWeek(p))}部位を押すと一覧が出ます。</div><div class="hint">上記以外：<input type="text" id="w_other" value="${esc(rec.other)}" style="width:200px"></div></div>
+    ${[0,1,2].slice(0, rows).map(crow).join('')}<div class="hint">${(n => rows > nippoNeed(p, mk) ? '' : n ? `週${n}回の訪問なので${Math.min(3, n)}つです。` : '訪問曜日が入っていないので、前の月と同じ数です。')(nippoWeek(p))}部位を押すと一覧が出ます。${hkNote(p)}</div><div class="hint">上記以外：<input type="text" id="w_other" value="${esc(rec.other)}" style="width:200px"></div></div>
   <div class="q"><div class="q-t"><span class="n">3</span>今月の施術は計画通りでしたか？</div>${chipRow('plan', PLAN.map((t, i) => [String(i), t]), String(rec.plan))}</div>
   <div class="q"><div class="q-t"><span class="n">4</span>前の月からの改善や変化は？</div>${chipRow('change', CHANGE.map((t, i) => [String(i), t]), String(rec.change))}</div>
   <div class="q"><div class="q-t"><span class="n">5</span>来月の施術方針は？</div>${chipRow('next', NEXT.map((t, i) => [String(i), t]), String(rec.next))}</div>
@@ -3870,16 +3898,19 @@ function drawNippoWiz(){
   bindNippoWiz(); refreshPreview();
 }
 // 施術経過所見のコメントを選ぶ：上肢・下肢・体幹で分けて、部位（右上肢など）を押すとその一覧が出る。ことばでも探せる
-const CG_AREAS = [['上肢', ['右上肢','左上肢','両上肢']], ['下肢', ['右下肢','左下肢','両下肢']], ['体幹・腰', ['体幹','右腰部','左腰部','両腰部']]];
+const CG_AREAS = [['上肢', ['右上肢','左上肢']], ['下肢', ['右下肢','左下肢']], ['体幹・腰', ['体幹']]];
+const hkNote = p => { const hk = hkSites(p); return hk && !hk.length ? '' : hk ? `<br><b>変形徒手の指示部位：${esc(hk.join('・'))}</b>　この部位は【変形】のコメントから選びます。` : '<br><span style="color:var(--warn)">変形徒手の指示部位がまだ入っていないので、通常と【変形】の両方を出しています。同意書を見て選んでください。</span>'; };
 function commentPicker(i){
-  const groups = S.commentList.map(g => g.group), cur0 = W.rec.comments[i];
-  const cur = W.pickG && groups.includes(W.pickG) ? W.pickG : ((S.commentList.find(g => cur0 && g.items.includes(cur0)) || commentGroups(W.p.sites)[0] || {}).group);
+  const p = W.p, cur0 = W.rec.comments[i], areas0 = CG_AREAS.map(([lb, ss]) => [lb, ss.flatMap(x => siteGroups(p, x))]);
+  const known = new Set(SITES.flatMap(x => [x, x + HK_G])), extra = S.commentList.map(g => g.group).filter(g => !known.has(g));
+  const areas = [...areas0, ['そのほか', extra]].filter(a => a[1].length), groups = areas.flatMap(a => a[1]), list = S.commentList.filter(g => groups.includes(g.group));
+  const mine = (p.sites && p.sites.length ? LIMBS.concat('体幹').filter(x => p.sites.includes(x)) : LIMBS).flatMap(x => siteGroups(p, x));
+  const cur = W.pickG && groups.includes(W.pickG) ? W.pickG : ((list.find(g => cur0 && g.items.includes(cur0)) || {}).group || mine[0] || groups[0]);
   W.pickG = cur;
-  const q = (W.pickQ || '').trim(), known = new Set(CG_AREAS.flatMap(a => a[1]));
-  const areas = [...CG_AREAS.map(([lb, gs]) => [lb, gs.filter(g => groups.includes(g))]), ['そのほか', groups.filter(g => !known.has(g))]].filter(a => a[1].length);
+  const q = (W.pickQ || '').trim();
   const past = new Set(recentComments(W.p.id, W.rec.month)), here = new Set(W.rec.comments.filter((x, j) => x && j !== i));   // 前の2か月・ほかの行で使った物に印
-  const items = q ? S.commentList.flatMap(g => g.items.filter(x => x.includes(q)).map(x => [g.group, x]))
-    : ((S.commentList.find(g => g.group === cur) || {}).items || []).map(x => [cur, x]);
+  const items = q ? list.flatMap(g => g.items.filter(x => x.includes(q)).map(x => [g.group, x]))
+    : ((list.find(g => g.group === cur) || {}).items || []).map(x => [cur, x]);
   if (!S.commentList.length) return '<div class="cpicker"><div class="hint">コメント一覧がまだ届いていません。事務所とつながると出ます。下の「自分で書く」で入れることもできます。</div>' + cpOther() + '</div>';
   return `<div class="cpicker">
     <div class="cp-search">🔍 <input type="text" id="cpQ" value="${esc(W.pickQ || '')}" placeholder="ことばで探す（例：膝、肩、腰、拘縮）"> <button type="button" class="small" data-cpclose>閉じる</button></div>
