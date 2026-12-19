@@ -226,7 +226,7 @@ table.jc td.jc-x{-webkit-print-color-adjust:exact;print-color-adjust:exact;backg
 .jc-b{min-width:60px;height:32px;border:2px solid #9aa4ae;border-radius:8px;background:#fff;font-size:17px;cursor:pointer;line-height:1;padding:0 4px}
 .jc-b.on{background:#e6f6ea;border-color:#2e8b57;color:#1d6b3a;font-weight:700}
 .jc-b small{display:block;font-size:10px;font-weight:400}
-.jc-n{width:100%;min-width:200px;font-size:15px}
+.jc-n{width:100%;min-width:110px;font-size:15px}
 .jc-ok{color:#1d6b3a}
 .jc-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:1100px){.jc-grid{grid-template-columns:1fr}}
@@ -239,7 +239,14 @@ table.jc td.jc-x{-webkit-print-color-adjust:exact;print-color-adjust:exact;backg
 .jc-form{margin-top:8px;padding:8px 10px;background:#f6f8fa;border-radius:8px;display:grid;gap:6px}
 .pay-staff{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:1100px){.pay-staff{grid-template-columns:1fr}}
-.jcs-top{font-size:18px;margin:4px 0 10px}
+.ms-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;background:#fff;border:1px solid #d5dbe0;border-radius:10px;margin-top:8px;max-width:max-content}
+.ms{position:relative}.ms-hd{position:relative;height:22px;border-bottom:1px solid #9aa3ad}.ms-hr{position:absolute;top:3px;font-size:12px;color:#555;transform:translateX(3px)}
+.ms-row{position:relative;border-bottom:1px solid #9aa3ad}.ms-row:last-child{border-bottom:0}
+.ms-lab{position:sticky;left:0;z-index:3;height:100%;background:#f3f5f7;border-right:1px solid #9aa3ad;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:15px}
+.ms-st{position:absolute;top:2px;height:16px;border:1px solid;border-radius:3px;font-size:11px;line-height:14px;padding:0 3px;overflow:hidden;white-space:nowrap}
+.ms-b{position:absolute;border:1px solid;border-top-width:3px;border-radius:3px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;word-break:break-all;overflow:hidden;padding:1px}
+.jc-col{max-width:1080px}.jc-st th{text-align:center}.jc-st td{height:42px}.jc-st td.nm{font-size:17px}.jc-st th.bk{width:38%}.jc-st .jc-bl td{height:38px}.jc-st .jc-b{min-width:56px;height:36px}
+@media (max-width:759px){.jc-col table.jc.jc-st{display:table;width:100%}.jc-col .jc-st th:not(:first-child){width:64px}.jc-st td.nm{white-space:normal;font-size:16px;line-height:1.35}.jc-st td.c,.jc-st td.jc-x{width:64px;min-width:0;padding:3px}.jc-st .jc-b{min-width:0;width:100%;height:40px}.jc-st .jc-nt td{padding:4px 6px;height:auto;border-bottom:2px solid #7d8791}.jc-st .jc-n{min-width:0}}
 .mon-roms{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}@media (max-width:900px){.mon-roms{grid-template-columns:minmax(0,1fr)}}
 .mon-rom{min-width:0;overflow-x:auto}.mon-t td,.mon-t th{padding:3px 5px}.mon-part{font-weight:700;text-align:center}
 .mon-v{white-space:nowrap}.mon-v input{width:52px;text-align:right;font-size:15px}.mon-v input.red{color:#d1242f;font-weight:700;border-color:#d1242f}
@@ -253,26 +260,11 @@ table.jc td.jc-x{-webkit-print-color-adjust:exact;print-color-adjust:exact;backg
 .mp-img{width:19mm;padding:1px!important}.mp-img img{width:18mm;height:auto;display:block;margin:auto}.mp-mv{font-size:9pt!important;line-height:1.2}.mp-mv small{font-size:7pt}
 .mp-n{width:10mm;font-size:11.5pt!important}.mp-t .red{color:#d1242f;font-weight:700}.mp-note{font-size:8pt!important;width:14mm}.mp-mahi{text-align:left!important;font-size:8.5pt!important}
 .mp-box{border:1px solid #333;padding:4px 7px;margin-top:5px;min-height:16mm}.mp-plan .fit{font-size:12pt;line-height:1.7;height:58mm;overflow:hidden;margin-top:3px}
-.jcs-route{margin:8px 0;border:1px solid var(--line);border-radius:10px;background:#fafbfc}.jcs-route summary{cursor:pointer;padding:8px 10px;font-weight:600}
-.jcs-rt{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;padding:0 10px 10px}.jcs-rd{background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
-.jcs-rw{font-weight:700;border-bottom:1px solid var(--line);margin-bottom:4px}.jcs-rv{display:flex;gap:8px;padding:2px 0;font-size:14px}.jcs-rv .t{min-width:44px;color:var(--accent);font-variant-numeric:tabular-nums}.jcs-rv.st{opacity:.5}
-.jcs-cl{margin:6px 0;max-height:260px;overflow:auto}
-.jcs-card{border:2px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px;background:#fff;max-width:860px}
-.jcs-card.ok{border-color:#9bd3a8;background:#f6fcf7}.jcs-card.opt{border-style:dashed}
-.jcs-t{display:flex;align-items:center;gap:10px;font-size:18px;margin-bottom:6px}
-.jcs-no{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--accent,#2f6fdb);color:#fff;font-weight:700;font-size:16px;flex:none}
-.jcs-card.ok .jcs-no{background:#2e9e4f}
-.jcs-due{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
-.jcs-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:9px 0;border-top:1px solid #eee}
-.jcs-row.done .jcs-nm{color:var(--muted)}
-.jcs-nm{font-size:17px;min-width:9em;flex:1}.jcs-nm .hint{margin-left:8px;font-size:13px}
 .jcs-bs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .jcs-b{border:2px solid #c9d3e0;background:#fff;border-radius:22px;padding:7px 16px;font-size:16px;cursor:pointer}
 .jcs-b.big{padding:10px 20px}
 .jcs-b.on{background:#e7f6ea;border-color:#2e9e4f;color:#1e6b35;font-weight:700}
 .jcs-b small{margin-left:6px;font-weight:400;font-size:12px}
-.jcs-in{flex-basis:100%;font-size:15px;padding:6px 10px;border:1px solid #dde3ea;border-radius:8px;color:#333}
-.jcs-note{flex-basis:100%;font-size:14px;color:var(--muted)}
 .jcs-li{padding:6px 0;font-size:16px}
 .jcs-form{display:grid;gap:8px;margin-top:8px;padding:10px;background:#f6f8fa;border-radius:10px;font-size:16px}
 .jcs-form input,.jcs-form select{font-size:16px}
@@ -1110,12 +1102,12 @@ const Staff = {
   },
   // 施術者が自分で委託費の請求書を作るための物：その人の歩合率・単価・同じ家のまとめ・生保の人と、
   // 合算する施設でほかの施術者が同じ日に何人施術したか（人数だけ。名前は送らない）。ほかの施術者の率や金額は入れない
-  // 施術者の事務チェック表で見るルート表：その人が行く訪問だけ（曜日・時間・患者・施設）
+  // 施術者の「ルート表の確認」で見るルート表：その人が行く訪問だけ（曜日・時間・患者・施設）
   routeMineFor(f){
     const d = Route.data; if (!d || !d.visits) return null;
-    const pm = new Map((d.patients || []).map(p => [p.id, p]));
+    const pm = new Map((d.patients || []).map(p => [p.id, p])), fi = n => (d.facilities || []).findIndex(x => x.name === n);
     const rows = d.visits.filter(v => sp(v.therapist).startsWith(f.name) && pm.has(v.patientId)).map(v => { const p = pm.get(v.patientId);
-      return { day:v.day, start:v.start, end:v.end, name:routeName(p.name), fac:p.facility || '', st:p.status || '', note:v.note || '' }; })
+      return { day:v.day, start:v.start, end:v.end, name:routeName(p.name), y:routeName(p.yobi || ''), c:fi(p.facility), fac:p.facility || '', st:p.status || '', note:v.note || '' }; })
       .sort((a, b) => a.day - b.day || a.start - b.start);
     return { at:new Date().toISOString(), rows };
   },
@@ -2013,7 +2005,7 @@ function render(){
   $('#cnBadge').textContent = cnCount() || '';
   if (STAFF && (!SIMPLE_TABS.includes(ui.tab) || (ui.tab === 'pay' && payStaffOff()))) ui.tab = 'home';
   if (STAFF){ const b = $('#tabs [data-tab="pay"]'); if (b) b.style.display = payStaffOff() ? 'none' : ''; }
-  const v = STAFF ? { home:viewHome, maru:viewMaru, nippo:viewNippoSimple, doctor:viewDoctorSimple, consent:viewConsent, pay:viewPayStaff, jc:viewJc, mon:viewMon, offreq:viewOffReq, end:viewEnd, cal:viewCal, settings:viewSettings }[ui.tab]
+  const v = STAFF ? { home:viewHome, maru:viewMaru, nippo:viewNippoSimple, doctor:viewDoctorSimple, consent:viewConsent, pay:viewPayStaff, col:viewCol, rt:viewRt, mon:viewMon, offreq:viewOffReq, end:viewEnd, cal:viewCal, settings:viewSettings }[ui.tab]
     : EXTRA_VIEWS[ui.tab] || { home:viewOfficeHome, maru:viewMaru, nippo:viewNippo, doctor:viewDoctor, consent:viewConsent, patients:viewPatients, pay:viewPay, jc:viewJc, mon:viewMon, settings:viewSettings }[ui.tab] || viewOfficeHome;
   const sl = $('.mxwrap') ? $('.mxwrap').scrollLeft : 0;   // 〇×表の横スクロールの位置を保つ
   $('#hmBadge').textContent = STAFF ? '' : (homeNoticeN() || '');
@@ -2029,7 +2021,7 @@ function render(){
 /* ---------- 施術者用：かんたん画面 ----------
    施術者はパソコンに詳しくない人が多いので、ホームに「やること」を大きなボタンで出し、
    各画面も「名前・できているか・ボタン1つ」だけにする（事務所用の機能は出さない） */
-const SIMPLE_TABS = ['home', 'maru', 'nippo', 'doctor', 'consent', 'pay', 'jc', 'mon', 'offreq', 'end', 'cal', 'settings'];
+const SIMPLE_TABS = ['home', 'maru', 'nippo', 'doctor', 'consent', 'pay', 'col', 'rt', 'mon', 'offreq', 'end', 'cal', 'settings'];
 const payStaffOff = () => !!(STAFF && S.payMine && (S.payMine.man || S.payMine.noReq));   // 委託費の請求がない施術者には出さない
 /* ---- 休みの連絡：施術者が休む日・振替（あり／なし・いつ）を送る → 事務所に届き、ルート表の休みに入れる ---- */
 const wdS = x => x ? `${mdS(x)}(${'日月火水木金土'[new Date(x + 'T00:00').getDay()]})` : '';
@@ -2095,7 +2087,9 @@ function viewOffReq(){
   const whoList = o.who !== 'some' ? '' : !o.from ? '<div class="hint" style="margin-left:28px;font-size:15px">先に休む日を入れてください</div>'
     : `<div style="margin:0 0 6px 28px">${pts.map(p => `<label style="display:flex;align-items:center;gap:8px;font-size:17px;padding:4px 0"><input type="checkbox" data-ofp="${p.id}" ${pick.has(p.id) ? 'checked' : ''} style="width:20px;height:20px">${esc(p.name)} 様 <span class="hint">${esc(p.facility)}</span></label>`).join('')
       || '<span class="hint">この曜日に訪問する患者さんがいません</span>'}<div class="hint" style="font-size:14px">その日に訪問する人が出ます。休む人に✓をつけてください。</div></div>`;
+  const nmk = shiftMonth(monthKey(new Date()), 1), nOff = jcOffs(monthKey(new Date()), STAFF).length, non = jcHead(monthKey(new Date()), STAFF).offNone;
   return `<div class="home" style="max-width:760px"><h2>✉ 休みの連絡</h2>
+    ${nOff ? '' : `<div class="card" style="font-size:17px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${+nmk.slice(5)}月に休みがないとき</b><span class="hint">（15日の午前中まで）</span></span><button class="jcs-b big ${non ? 'on' : ''}" data-act="jcOffNone">${non ? '✓ 休みはなし<small>' + mdS(non) + '</small>' : '休みはなし'}</button></div>`}
     <div class="card" style="font-size:17px">
       <div style="margin-bottom:12px"><b>休む日</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
         <input type="date" data-of="from" value="${o.from}" style="font-size:17px"> 〜 <input type="date" data-of="to" value="${o.to}" style="font-size:17px">
@@ -2162,7 +2156,9 @@ function offReqCard(){
       ①②とも25日までに、進み具合と「今どうなっているか」（未回収です、ではなく状態）を備考に書く
    ③ 医師向け施術報告（再来月1日付の同意書の分・今月末までに作成）＝アプリの報告書から自動で「済」
    ④ 翌月のお休み（15日午前中まで）＝「休みの連絡」から自動。休みがなければ「なし」を押す
-   S.jc の1件：行  { id, mk, th, sec:'shu'|'dou', pid, name, fac, pay:'口座'|'現金'|'実費', ord, hai, kai, hen, note }（hai・kai・hen＝チェックした日）
+   【2026-12-19 本人】施術者の「事務チェック表」タブはやめ、ほかのタブにない物だけを「📥 集金・回収」（集金・レセプト・同意書の3つの表）と「🗺 ルート表の確認」に分けた。
+      報告書・日報・休みは、それぞれのタブでする。レセプト・同意書の表は、事務所が回収をお願いした分だけ出る（なければ空欄）。事務所は「事務チェック表」で全員分を一覧で見る
+   S.jc の1件：行  { id, mk, th, sec:'shu'|'rec'（レセプト）|'dou', pid, name, fac, pay:'口座'|'現金'|'実費', ord, hai, kai, hen, note }（hai・kai・hen＝チェックした日）
               表ごと { id:'jh:'+mk+':'+th, sec:'head', mk, th, offNone（なしを押した日）, memo（事務所から）, route（ルート表「変更なし」を押した日） }
    ⑤ ルート表の確認（早めに）：自分のルート表を見て、時間などの変更があれば送る（今までは画像に手で直してLINEで送っていた）
               変更 { id, sec:'rchg', mk, th, pid, name, text, from（いつから）, at, done（事務所でルート表に入れた日） }
@@ -2174,6 +2170,7 @@ const jcHead = (mk, th) => S.jc.find(x => x.id === 'jh:' + mk + ':' + th) || {};
 const jcThs = () => STAFF ? [STAFF] : mxThList();
 const jcIsOf = (p, th) => STAFF ? true : sp(doerOf(p)).startsWith(th);   // 実際に行く人（施術者用アプリに送る人と同じ）
 const jcPts = th => activePatients().filter(p => jcIsOf(p, th));
+const jcSama = x => esc(x.name) + (x.name === '全員分' ? '' : ' 様');
 const jcCash = x => x.sec === 'dou' || x.pay === '現金';   // 口座・実費の人は「現金回収」「事務所返却」がない（斜線）
 function jcDoctor(mk, th){   // 再来月1日付の同意書（変形は毎月）＝今月末までに報告書を作る人
   const cd = shiftMonth(mk, 2) + '-01', ps = jcPts(th).filter(p => !endBy(p, cd));
@@ -2187,16 +2184,17 @@ function jcDouCand(mk, th){   // 翌月1日付で同意書の期限が切れる�
 }
 const jcOffs = (mk, th) => { const nm = shiftMonth(mk, 1); return S.offreq.filter(r => r.th === th && !r.cancel && (r.from.slice(0, 7) === nm || (r.to || '').slice(0, 7) === nm)).sort((a, b) => a.from < b.from ? -1 : 1); };
 function jcSum(mk, th){
-  const shu = jcRows(mk, th, 'shu'), dou = jcRows(mk, th, 'dou'), dr = jcDoctor(mk, th), offs = jcOffs(mk, th), h = jcHead(mk, th);
+  const shu = jcRows(mk, th, 'shu'), rec = jcRows(mk, th, 'rec'), dou = jcRows(mk, th, 'dou'), dr = jcDoctor(mk, th), offs = jcOffs(mk, th), h = jcHead(mk, th);
   const n = (a, k) => a.filter(x => x[k]).length, cash = shu.filter(jcCash);
-  const at = Math.max(0, ...[...shu, ...dou, ...jcRows(mk, th, 'rchg'), ...jcRows(mk, th, 'new'), jcHead(mk, th)].map(x => x.u || 0));
+  const at = Math.max(0, ...[...shu, ...rec, ...dou, ...jcRows(mk, th, 'rchg'), ...jcRows(mk, th, 'new'), jcHead(mk, th)].map(x => x.u || 0));
   const rchg = jcRows(mk, th, 'rchg'), nw = jcRows(mk, th, 'new');
-  return { shu, dou, dr, offs, h, rchg, nw, rOpen:rchg.filter(x => !x.done).length, nOpen:nw.filter(x => !x.done).length, hai:n(shu, 'hai'), cashN:cash.length, kai:n(cash, 'kai'), dHai:n(dou, 'hai'), dKai:n(dou, 'kai'), dHen:n(dou, 'hen'),
-    drDone:dr.list.filter(x => x.done).length, notes:[...shu, ...dou].filter(x => x.note).length, at };
+  return { shu, rec, cHai:n(rec, 'hai'), cKai:n(rec, 'kai'), cHen:n(rec, 'hen'), dou, dr, offs, h, rchg, nw, rOpen:rchg.filter(x => !x.done).length, nOpen:nw.filter(x => !x.done).length, hai:n(shu, 'hai'), cashN:cash.length, kai:n(cash, 'kai'), dHai:n(dou, 'hai'), dKai:n(dou, 'kai'), dHen:n(dou, 'hen'),
+    drDone:dr.list.filter(x => x.done).length, notes:[...shu, ...rec, ...dou].filter(x => x.note).length, at };
 }
 function jcAdd(mk, th, sec, pid){
   let p = P.get(pid);
   if (pid === '__free'){ const nm = (prompt('足す名前を入れてください（例：ほのか実費）') || '').trim(); if (!nm){ render(); return; } p = { id:'', name:nm, facility:(prompt('施設名（なければ空のまま）') || '').trim() }; }
+  if (pid === '__all') p = { id:'', name:'全員分', facility:'' };
   if (!p) return;
   const ord = Math.max(0, ...jcRows(mk, th, sec).map(x => x.ord || 0)) + 1;
   commit(() => S.jc.push({ id:uid('jc'), mk, th, sec, pid:p.id, name:p.name, fac:p.facility || '', pay:sec === 'shu' ? '口座' : '', ord, hai:'', kai:'', hen:'', note:'' }), `${p.name}を足しました`);
@@ -2224,6 +2222,7 @@ function jcSheetHTML(mk, th, mode){
       <td class="c">${of ? `<select data-jcp="${x.id}">${JC_PAY.map(v => `<option ${v === x.pay ? 'selected' : ''}>${v}</option>`).join('')}</select>` : esc(x.pay || '')}</td>
       <td class="nm">${i + 1}　${esc(x.name)} 様</td>${box(x, 'hai')}${jcCash(x) ? box(x, 'kai') + box(x, 'hen') : xx + xx}${note(x)}${del(x)}</tr>`).join('');
   const douRows = S2.dou.map((x, i) => `<tr><td class="c">${i + 1}</td><td class="nm">${esc(x.name)} 様 <span class="hint">${esc(x.fac === '個人' ? '' : x.fac || '')}</span></td>${box(x, 'hai')}${box(x, 'kai')}${box(x, 'hen')}${note(x)}${del(x)}</tr>`).join('');
+  const recRows = S2.rec.map((x, i) => `<tr><td class="c">${i + 1}</td><td class="nm">${jcSama(x)} <span class="hint">${esc(x.fac === '個人' ? '' : x.fac || '')}</span></td>${box(x, 'hai')}${box(x, 'kai')}${box(x, 'hen')}${note(x)}${del(x)}</tr>`).join('');
   const addSel = (sec, have) => { const ps = jcPts(th).filter(p => !have.has(p.id)); return `<select data-jcadd="${sec}|${esc(th)}"><option value="">＋ 人を足す（${esc(th)}さんの患者から選ぶ）</option>${ps.map(p => `<option value="${p.id}">${esc(p.name)}（${esc(p.facility)}）</option>`).join('')}<option value="__free">（一覧にない名前を入れる…例：ほのか実費）</option></select>`; };
   const cand = of ? jcDouCand(mk, th) : [];
   const head = (t, due) => `<div class="jc-h"><b>${t}</b>${due ? `<span class="due">${due}</span>` : ''}</div>`;
@@ -2232,6 +2231,10 @@ function jcSheetHTML(mk, th, mode){
     <table class="jc"><thead><tr><th colspan="3">集金（先月の領収書・今月の引き落とし予定の通知・実費の請求書）</th><th>配布</th><th>現金回収</th><th>事務所返却</th><th>備考（今どうなっているか）</th>${of ? '<th></th>' : ''}</tr></thead>
       <tbody>${shuRows || `<tr><td colspan="${of ? 8 : 7}" class="hint">${of ? '集金の人はまだいません' : 'ありません'}</td></tr>`}</tbody></table>
     ${of ? `<div class="jc-tools">${addSel('shu', new Set(S2.shu.map(x => x.pid)))}${!S2.shu.length && jcRows(shiftMonth(mk, -1), th, 'shu').length ? ` <button data-act="jcCopy" data-v="${esc(th)}">前の月（${pm}月）からうつす</button>` : ''}</div>` : ''}
+    ${head(`${pm}月分　レセプトの回収`, '期日まで')}
+    <table class="jc"><thead><tr><th colspan="2">レセプト</th><th>配布</th><th>回収</th><th>事務所返却</th><th>備考（今どうなっているか）</th>${of ? '<th></th>' : ''}</tr></thead>
+      <tbody>${recRows || `<tr><td colspan="${of ? 7 : 6}" class="hint">なし</td></tr>`}</tbody></table>
+    ${of ? `<div class="jc-tools">${S2.rec.some(x => x.name === '全員分') ? '' : `<button class="small" data-act="jcAddAll" data-v="${esc(th)}">＋ 全員分（1行でお願いする）</button> `}${addSel('rec', new Set(S2.rec.map(x => x.pid)))}</div>` : ''}
     ${head(`${nm}/1付け　同意書依頼`, '25日まで')}
     <table class="jc"><thead><tr><th colspan="2">同意書</th><th>配布</th><th>回収</th><th>事務所返却</th><th>備考（今どうなっているか）</th>${of ? '<th></th>' : ''}</tr></thead>
       <tbody>${douRows || `<tr><td colspan="${of ? 7 : 6}" class="hint">なし</td></tr>`}</tbody></table>
@@ -2244,8 +2247,6 @@ function jcSheetHTML(mk, th, mode){
   const hb = k => pr ? (S2.h[k] ? '✓' : '□') : `<button class="jc-b ${S2.h[k] ? 'on' : ''}" data-act="jcHTog" data-v="${k}|${esc(th)}" ${of ? '' : 'disabled'}>${S2.h[k] ? '✓<small>' + mdS(S2.h[k]) + '</small>' : ''}</button>`;
   const right = `<div>
     ${jcRouteHTML(mk, th, mode, S2)}
-    ${head('同意書の確認', '25日まで')}
-    <div class="jc-off" style="min-height:0">${S2.h.douChk ? `<b>✓ 確認しました</b> <span class="hint">（${mdS(S2.h.douChk)}）</span>` : '<span class="hint">まだ確認していません</span>'}${S2.h.douNote ? `<div>📝 ${esc(S2.h.douNote)}</div>` : ''}</div>
     ${head('事務所から渡すもの', '')}
     <table class="jc"><thead><tr><th></th><th>事務所が渡した</th><th>施術者が受け取った</th></tr></thead><tbody>${JC_GIVE.map(([k, t]) => `<tr><td>□ ${t}</td><td class="c">${hb('give_' + k)}</td><td class="c">${S2.h['got_' + k] ? '✓ ' + mdS(S2.h['got_' + k]) : ''}</td></tr>`).join('')}</tbody></table>
     ${of ? '<div class="hint">渡したら「事務所が渡した」を押してください。施術者の画面に出て、受け取ったら✓が付きます。</div>' : ''}
@@ -2300,7 +2301,7 @@ function jcNewHTML(mk, th, mode, S2){
 function jcNoticeCard(){
   const list = S.jc.filter(x => (x.sec === 'rchg' || x.sec === 'new') && !x.done).sort((a, b) => (a.at || '') < (b.at || '') ? -1 : 1);
   if (!list.length) return '';
-  return `<div class="card" style="margin-bottom:10px;border-color:var(--accent);background:#fffdf3"><b>📋 施術者からの連絡（事務チェック表）（${list.length}件）</b>
+  return `<div class="card" style="margin-bottom:10px;border-color:var(--accent);background:#fffdf3"><b>📋 施術者からの連絡（${list.length}件）</b>
     <table class="list" style="margin-top:6px"><tbody>${list.map(x => `<tr><td style="white-space:nowrap"><b>${esc(x.th)}さん</b><div class="hint">${mdS(x.at)} に連絡</div></td>
       <td>${x.sec === 'rchg' ? `<b>ルート表の変更：</b>${x.name ? esc(x.name) + '様　' : ''}${esc(x.text)}${x.from ? `（${mdS(x.from)}から）` : ''}` : `<b>新規（変形で開始）：</b>${esc(x.name)}様${x.from ? `（${mdS(x.from)}から）` : ''}`}</td>
       <td class="act" style="white-space:nowrap">${x.sec === 'rchg'
@@ -2311,104 +2312,106 @@ function jcSendRow(sec, o){
   const mk = ui.jm || monthKey(new Date()), p = P.get(o.pid);
   commit(() => S.jc.push({ id:uid('jc'), mk, th:STAFF, sec, pid:p ? p.id : '', name:p ? p.name : (o.name || ''), text:o.text || '', from:o.from || '', at:todayStr(), done:'' }), '事務所に送りました');
 }
-function jcHomeSub(){
-  const mk = monthKey(new Date()), x = jcSum(mk, STAFF), n = x.shu.length + x.dou.length;
-  if (!n && (x.h.route || x.rchg.length)) return `${+mk.slice(5)}月：集金・同意書の依頼はありません`;
-  if (!x.h.route && !x.rchg.length && !n) return `${+mk.slice(5)}月：ルート表を確認してください`;
-  return `${+mk.slice(5)}月：${x.h.route || x.rchg.length ? '' : 'ルート表を確認・'}集金 配布 ${x.hai}/${x.shu.length}${x.dou.length ? `・同意書 回収 ${x.dKai}/${x.dou.length}` : ''}（25日までに状態を書く）`;
+function colHomeSub(){
+  const mk = monthKey(new Date()), x = jcSum(mk, STAFF), pm = +shiftMonth(mk, -1).slice(5);
+  const a = [x.shu.length ? `集金 配布 ${x.hai}/${x.shu.length}` : '', x.rec.length ? `レセプト 回収 ${x.cKai}/${x.rec.length}` : '', x.dou.length ? `同意書 回収 ${x.dKai}/${x.dou.length}` : ''].filter(Boolean);
+  return a.length ? `${pm}月分　${a.join('・')}` : `${+mk.slice(5)}月　お願いしている物はありません`;
 }
-const jcHomeTodo = () => { const x = jcSum(monthKey(new Date()), STAFF); return x.hai < x.shu.length || x.dKai < x.dou.length || (!x.h.route && !x.rchg.length); };
+const jcFin = x => x.sec !== 'shu' || jcCash(x) ? !!x.hen : !!x.hai;   // その行の用事が終わったか
+const colHomeTodo = () => { const x = jcSum(monthKey(new Date()), STAFF); return [...x.shu, ...x.rec, ...x.dou].some(r => !jcFin(r)); };
+function rtHomeSub(){ const x = jcSum(monthKey(new Date()), STAFF), o = x.rOpen; return o ? `変更を送りました（事務所の確認待ち ${o}件）` : x.rchg.length ? '✅ 変更は事務所で直しました' : x.h.route ? `✅ 変更なしと伝えました（${mdS(x.h.route)}）` : '自分の週間ルート表を見て、合っているか伝えます'; }
+const rtHomeTodo = () => { const x = jcSum(monthKey(new Date()), STAFF); return !x.h.route && !x.rchg.length; };
+const jcMemoHTML = mk => { const m = jcHead(mk, STAFF).memo; return m ? `<div class="jcs-memo"><b>事務所から</b><div>${esc(m).replace(/\n/g, '<br>')}</div></div>` : ''; };
 function viewJc(){
   ui.jm ||= monthKey(new Date());
   const mk = ui.jm, m = +mk.slice(5);
   const nav = `<div class="toolbar">${monthNav('jm')}<span class="spacer"></span>${STAFF || ui.jT ? `<button data-act="jcPrint">🖨 印刷</button>` : ''}</div>`;
-  if (STAFF) return connectNote() + nav + viewJcSimple(mk);
-  if (false) return `${connectNote()}${nav}<div class="s-sum" style="font-size:17px">${m}月の事務チェック表
-      <div class="hint" style="font-size:15px;margin-top:4px">配ったら「配布」、受け取ったら「回収」、事務所に渡したら「事務所返却」を押してください。<b>25日までに</b>、備考に<b>今どうなっているか</b>を書いてください（「未回収です」ではなく、例：「12/20 ご家族に渡した・サイン待ち」）。</div></div>
-    ${jcSheetHTML(mk, STAFF, 'staff')}`;
   const ths = jcThs();
   const chips = `<div class="toolbar" style="flex-wrap:wrap"><button class="${ui.jT ? '' : 'primary'}" data-act="jcT" data-v="">全員の進み具合</button>${ths.map(t => `<button class="${t === ui.jT ? 'primary' : ''}" data-act="jcT" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
   if (ui.jT) return nav + chips + `<div class="hint" style="margin-bottom:8px">${esc(ui.jT)}さんの表です。集金・同意書の人は事務所で足します（施術者はチェックと備考だけ書けます）。施術者が書いた内容は自動で届きます。</div>` + jcSheetHTML(mk, ui.jT, 'office');
   const rows = ths.map(t => { const x = jcSum(mk, t), fr = (a, b) => b ? `${a}/${b}` : '—';
     const off = x.offs.length ? `${x.offs.length}件` : x.h.offNone ? 'なし' : '<span style="color:var(--warn)">未連絡</span>';
     return `<tr class="click" data-act="jcT" data-v="${esc(t)}"><td><b>${esc(t)}</b></td><td class="c">${fr(x.hai, x.shu.length)}</td><td class="c">${x.cashN ? fr(x.kai, x.cashN) : '—'}</td>
-      <td class="c">${x.dou.length ? `配布 ${x.dHai}・回収 ${x.dKai}・返却 ${x.dHen}／${x.dou.length}` : '—'}</td><td class="c">${fr(x.drDone, x.dr.list.length)}</td><td class="c">${off}</td>
+      <td class="c">${x.rec.length ? `配布 ${x.cHai}・回収 ${x.cKai}・返却 ${x.cHen}／${x.rec.length}` : '—'}</td><td class="c">${x.dou.length ? `配布 ${x.dHai}・回収 ${x.dKai}・返却 ${x.dHen}／${x.dou.length}` : '—'}</td><td class="c">${(ns => fr(ns.filter(p => nippoOf(p.id, mk)).length, ns.length))(S.patients.filter(p => inMonth(p, mk) && p.nippoOn && jcIsOf(p, t)))}</td><td class="c">${fr(x.drDone, x.dr.list.length)}</td><td class="c">${off}</td>
       <td class="c">${x.rchg.length ? `変更 ${x.rchg.length}件${x.rOpen ? `<br><b style="color:var(--warn)">未反映 ${x.rOpen}</b>` : ''}` : x.h.route ? '変更なし' : '<span style="color:var(--warn)">未確認</span>'}</td>
-      <td class="c">${x.h.douChk ? '✓ ' + mdS(x.h.douChk) + (x.h.douNote ? ' 📝' : '') : '<span style="color:var(--warn)">まだ</span>'}</td>
       <td class="c">${x.nw.length ? `${x.nw.length}人${x.nOpen ? `<br><b style="color:var(--warn)">未確認 ${x.nOpen}</b>` : ''}` : ''}</td>
       <td class="c">${x.notes ? x.notes + '件' : ''}</td><td class="hint">${x.at ? new Date(x.at).toLocaleString('ja-JP', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : ''}</td></tr>`; }).join('');
   const canCopy = ths.some(t => !jcRows(mk, t, 'shu').length && jcRows(shiftMonth(mk, -1), t, 'shu').length);
-  return nav + chips + `<div class="card"><table class="list"><thead><tr><th>施術者</th><th>集金 配布（${+shiftMonth(mk, -1).slice(5)}月分）</th><th>現金回収</th><th>${+shiftMonth(mk, 1).slice(5)}/1付 同意書</th><th>医師向け報告書（${+shiftMonth(mk, 2).slice(5)}/1同意書）</th><th>${+shiftMonth(mk, 1).slice(5)}月の休み</th><th>ルート表</th><th>同意書確認</th><th>新規（変形）</th><th>備考</th><th>最後に書いた日</th></tr></thead>
+  return nav + chips + `<div class="card"><table class="list"><thead><tr><th>施術者</th><th>集金 配布（${+shiftMonth(mk, -1).slice(5)}月分）</th><th>現金回収</th><th>レセプト（${+shiftMonth(mk, -1).slice(5)}月分）</th><th>${+shiftMonth(mk, 1).slice(5)}/1付 同意書</th><th>個人日報（${+mk.slice(5)}月分）</th><th>医師向け報告書（${+shiftMonth(mk, 2).slice(5)}/1同意書）</th><th>${+shiftMonth(mk, 1).slice(5)}月の休み</th><th>ルート表</th><th>新規（変形）</th><th>備考</th><th>最後に書いた日</th></tr></thead>
     <tbody>${rows}</tbody></table>
     <div class="toolbar" style="margin-top:8px">${canCopy ? `<button class="primary" data-act="jcCopyAll">集金の人を、前の月（${+shiftMonth(mk, -1).slice(5)}月）から全員分うつす</button>` : ''}<button data-act="jcPrintAll">🖨 全員分を印刷</button>
       <span class="hint">行を押すと、その人の表を開きます。集金：毎月上旬に先月の領収書と今月の引き落とし予定の通知を渡す。同意書・集金の進み具合は25日まで、休みは15日午前中まで。</span></div></div>`;
 }
-// 施術者用の事務チェック表：やることを番号つきのカードにし、ボタンに言葉を書く（本人「見た目が難しそう。シンプルに」2026-12-15）。印刷は今までの表の形
-const hm = m => m == null ? '' : Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
-function jcRouteTable(){
-  const r = S.routeMine; if (!r || !r.rows) return '<div class="hint">ルート表がまだ届いていません（事務所のアプリから送られると、ここに出ます）。「予定」の画面でも見られます。</div>';
-  const days = WEEK.map((w, i) => ({ w, i, vs:r.rows.filter(x => x.day === i) })).filter(x => x.vs.length);
-  if (!days.length) return '<div class="hint">ルート表に予定が入っていません。</div>';
-  return `<details class="jcs-route" open><summary>ルート表を見る <span class="hint">（${mdS(r.at.slice(0, 10))} 時点）</span></summary>
-    <div class="jcs-rt">${days.map(d => `<div class="jcs-rd"><div class="jcs-rw">${d.w}曜</div>${d.vs.map(v => `<div class="jcs-rv ${v.st ? 'st' : ''}"><span class="t">${hm(v.start)}</span><span><b>${esc(v.name)}</b> 様<span class="hint">　${esc(v.fac === '個人' ? '個人宅' : v.fac)}${v.st ? '・' + esc(v.st) : ''}</span></span></div>`).join('')}</div>`).join('')}</div></details>`;
-}
-// 同意書の確認：その人の患者さんの同意書の期限（近い順）
-function jcConsentList(th){
-  const t = todayStr(), lim = shiftMonth(monthKey(new Date()), 2) + '-01';
-  const ps = jcPts(th).filter(p => p.consent && p.consent.to).sort((a, b) => a.consent.to < b.consent.to ? -1 : 1);
-  if (!ps.length) return '<div class="hint">同意書の期限が入っている人はいません。</div>';
-  return `<div class="jcs-cl">${ps.map(p => { const soon = p.consent.to < lim, past = p.consent.to < t;
-    return `<div class="jcs-li"><b>${esc(p.name)}</b> 様　<span class="${past ? 'tag warn' : soon ? 'tag' : 'hint'}">期限 ${jdate(p.consent.to)}${past ? '（切れています）' : soon ? '（もうすぐ）' : ''}</span><span class="hint">　${esc(p.consent.hospital || '')}</span></div>`; }).join('')}</div>`;
-}
-const JC_GIVE = [['dou', '同意書'], ['rep', '施術報告書']];
-function viewJcSimple(mk){
-  const th = STAFF, m = +mk.slice(5), pm = +shiftMonth(mk, -1).slice(5), nm = +shiftMonth(mk, 1).slice(5), S2 = jcSum(mk, th), h = S2.h;
-  const btn = (x, k, label) => `<button class="jcs-b ${x[k] ? 'on' : ''}" data-act="jcTog" data-v="${x.id}|${k}">${x[k] ? '✓ ' + label + '<small>' + mdS(x[k]) + '</small>' : label}</button>`;
-  const fin = x => x.sec === 'dou' || jcCash(x) ? !!x.hen : !!x.hai;
-  const note = x => fin(x) ? (x.note ? `<div class="jcs-note">${esc(x.note)}</div>` : '')
-    : `<input class="jcs-in" data-jcn="${x.id}" value="${esc(x.note || '')}" placeholder="今どうなっているか（例：${x.sec === 'dou' ? '12/20 ご家族に渡した・サイン待ち' : '12/5 渡した'}）">`;
-  const person = (x, btns) => `<div class="jcs-row ${fin(x) ? 'done' : ''}"><div class="jcs-nm">${esc(x.name)} 様${x.fac && x.fac !== '個人' ? `<span class="hint">${esc(x.fac)}</span>` : ''}</div><div class="jcs-bs">${btns}</div>${note(x)}</div>`;
-  const card = (no, title, due, ok, body, cls = '') => `<div class="jcs-card ${ok ? 'ok' : ''} ${cls}"><div class="jcs-t"><span class="jcs-no">${ok ? '✓' : no}</span><b>${title}</b>${due ? `<span class="jcs-due">${due}</span>` : ''}</div>${body}</div>`;
-  const out = [];
-  if (h.memo) out.push(`<div class="jcs-memo"><b>事務所から</b><div>${esc(h.memo).replace(/\n/g, '<br>')}</div></div>`);
-  let no = 0;
-  out.push(card(S2.shu.length ? ++no : '', `${pm}月分の集金・請求書の配布`, '25日まで', S2.shu.length > 0 && S2.shu.every(fin),
-    `<div class="hint">領収書・引き落としのお知らせ、実費の人には請求書を渡してください。</div>` + (S2.shu.length ? S2.shu.map(x => person(x, btn(x, 'hai', x.pay === '実費' ? '請求書を渡した' : '渡した') + (jcCash(x) ? btn(x, 'kai', '現金を受け取った') + btn(x, 'hen', '事務所に渡した') : ''))).join('') : '<div class="hint" style="margin-top:4px">今月、渡す人はいません（事務所が入れると、ここに出ます）。</div>'), S2.shu.length ? '' : 'opt'));
-  if (S2.dou.length) out.push(card(++no, `${nm}/1付けの同意書（サインをもらう）`, '25日まで', S2.dou.every(fin),
-    S2.dou.map(x => person(x, btn(x, 'hai', '渡した') + btn(x, 'kai', '受け取った') + btn(x, 'hen', '事務所に渡した'))).join('')));
-  // 同意書の確認（25日まで）
-  out.push(card(++no, '同意書の確認', '25日まで', !!h.douChk,
-    `<div class="hint">担当の患者さんの同意書（期限・病院）を確かめてください。ちがうところがあれば書いてください。</div>${jcConsentList(th)}
-     ${h.douChk ? (h.douNote ? `<div class="jcs-note">${esc(h.douNote)}</div>` : '') : `<input class="jcs-in" data-jch="douNote" value="${esc(h.douNote || '')}" placeholder="ちがうところ・気づいたこと（なければ空のまま）">`}
-     <div class="jcs-bs" style="margin-top:8px"><button class="jcs-b big ${h.douChk ? 'on' : ''}" data-act="jcHTog" data-v="douChk">${h.douChk ? '✓ 確認した<small>' + mdS(h.douChk) + '</small>' : '確認した'}</button></div>`));
-  // 事務所から渡すもの（事務所が「渡した」にした物だけ）
+/* 施術者用「📥 集金・回収」：元のExcel「事務チェック表」と同じ並びの表（本人 2026-12-19「元々あった事務チェック表を参考にして表組で」）。
+   お願いがない表は空欄の行だけ出す。スマホでは横に収まるように、施設・支払いを名前の下に、備考を次の行に出す */
+function viewCol(){
+  const mk = ui.jm ||= monthKey(new Date()), pm = +shiftMonth(mk, -1).slice(5), nm = +shiftMonth(mk, 1).slice(5), x = jcSum(mk, STAFF), h = x.h, nar = innerWidth < 760;
+  const ck = (r, k) => `<td class="c"><button class="jc-b ${r[k] ? 'on' : ''}" data-act="jcTog" data-v="${r.id}|${k}" aria-label="${esc(r.name)} ${{ hai:'配布', kai:'回収', hen:'事務所返却' }[k]}">${r[k] ? '✓<small>' + mdS(r[k]) + '</small>' : ''}</button></td>`;
+  const XX = '<td class="jc-x"></td>';
+  const inp = r => `<input class="jc-n" data-jcn="${r.id}" value="${esc(r.note || '')}" placeholder="${nar ? '備考：' : ''}${r.sec === 'shu' ? '例：12/5 渡した' : '例：12/20 ご家族に渡した・サイン待ち'}">`;
+  const nt = (r, n) => nar ? '' : `<td>${inp(r)}</td>`, nt2 = (r, n) => nar ? `<tr class="jc-nt"><td colspan="${n}">${inp(r)}</td></tr>` : '';
+  const blank = n => [1, 2].map(() => `<tr class="jc-bl">${'<td></td>'.repeat(n)}</tr>`).join('');
+  const ttl = (t, due) => `<div class="jc-h"><b>${t}</b>${due ? `<span class="due">${due}</span>` : ''}</div>`;
+  const fac = r => r.fac || '';
+  const shu = x.shu.map((r, i) => `<tr>${nar ? '' : `<td class="jc-fac">${i && fac(x.shu[i - 1]) === fac(r) ? '' : esc(fac(r))}</td><td class="c">${esc(r.pay || '')}</td>`}<td class="nm">${i + 1}　${jcSama(r)}${nar ? `<div class="hint">${esc([fac(r), r.pay].filter(Boolean).join('・'))}</div>` : ''}</td>${ck(r, 'hai')}${jcCash(r) ? ck(r, 'kai') + ck(r, 'hen') : XX + XX}${nt(r)}</tr>${nt2(r, 4)}`).join('');
+  const kai = rs => rs.map((r, i) => `<tr><td class="nm">${i + 1}　${jcSama(r)}${fac(r) && fac(r) !== '個人' ? `${nar ? '<div class="hint">' : ' <span class="hint">'}${esc(fac(r))}${nar ? '</div>' : '</span>'}` : ''}</td>${ck(r, 'hai')}${ck(r, 'kai')}${ck(r, 'hen')}${nt(r)}</tr>${nt2(r, 4)}`).join('');
+  const hd = (first, k2) => `<thead><tr>${first}<th>配布</th><th>${k2}</th><th>事務所<br>返却</th>${nar ? '' : '<th class="bk">備考（今どうなっているか）</th>'}</tr></thead>`;
+  const tbl = (head, rows, n) => `<table class="jc jc-st">${head}<tbody>${rows || blank(n)}</tbody></table>`;
   const gv = JC_GIVE.filter(([k]) => h['give_' + k]);
-  if (gv.length) out.push(card(++no, '事務所から渡すもの', '', gv.every(([k]) => h['got_' + k]),
-    gv.map(([k, t]) => `<div class="jcs-row ${h['got_' + k] ? 'done' : ''}"><div class="jcs-nm">${t}<span class="hint">（事務所 ${mdS(h['give_' + k])}）</span></div><div class="jcs-bs"><button class="jcs-b ${h['got_' + k] ? 'on' : ''}" data-act="jcHTog" data-v="got_${k}">${h['got_' + k] ? '✓ 受け取った<small>' + mdS(h['got_' + k]) + '</small>' : '受け取った'}</button></div></div>`).join('')));
-  // ルート表
-  const rOpen = S2.rchg.filter(x => !x.done), r = ui.rc ||= { pid:'', text:'', from:'' };
-  const rList = S2.rchg.map(x => `<div class="jcs-li">${x.name ? '<b>' + esc(x.name) + '様</b>　' : ''}${esc(x.text)}${x.from ? `（${mdS(x.from)}から）` : ''}　${x.done ? '<span class="tag ok">事務所で直しました</span>' : `<span class="tag">事務所の確認待ち</span> <button class="small" data-act="jcRDel" data-v="${x.id}">取り消す</button>`}</div>`).join('');
-  const rForm = ui.jcR ? `<div class="jcs-form">${jcPSel('rc', r.pid)}<input type="text" data-rc="text" value="${esc(r.text)}" placeholder="どう変わるか（例：火曜 10:00 → 10:30）">
+  return `${connectNote()}<div class="toolbar">${monthNav('jm')}</div><div class="jc-col">${jcMemoHTML(mk)}
+    <div class="hint" style="font-size:15px">渡したら「配布」、受け取ったら「回収」、事務所に渡したら「事務所返却」を押します（もう一度押すと消えます）。25日までに、備考に今どうなっているかを書いてください。お願いがないときは空欄です。</div>
+    ${ttl(`${pm}月分　集金・請求書の配布`, '25日まで')}
+    ${tbl(hd(nar ? '<th>集金</th>' : '<th>施設</th><th>支払い</th><th>集金</th>', '現金回収'), shu, nar ? 4 : 7)}
+    <div class="hint">領収書・引き落としのお知らせを渡します。「実費」の方には請求書を渡してください。斜線の所は、現金の回収がない方です。</div>
+    ${ttl(`${pm}月分　レセプトの回収`, '期日まで')}
+    ${tbl(hd('<th>レセプト</th>', '回収'), kai(x.rec), nar ? 4 : 5)}
+    ${ttl(`${nm}/1付け　同意書の回収`, '25日まで')}
+    ${tbl(hd('<th>同意書</th>', '回収'), kai(x.dou), nar ? 4 : 5)}
+    ${gv.length ? ttl('事務所から受け取る物', '') + `<table class="jc jc-st" style="max-width:520px"><thead><tr><th>渡す物</th><th>事務所</th><th>受け取った</th></tr></thead><tbody>${gv.map(([k, t]) => `<tr><td>${t}</td><td class="c">${mdS(h['give_' + k])} に用意</td><td class="c"><button class="jc-b ${h['got_' + k] ? 'on' : ''}" data-act="jcHTog" data-v="got_${k}" aria-label="${t} 受け取った">${h['got_' + k] ? '✓<small>' + mdS(h['got_' + k]) + '</small>' : ''}</button></td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+}
+/* 週間ルート表（見るだけ）：事務所のスマホ用ルート表（mSheetHTML）と同じ形。曜日が縦・時刻が横、1コマ（15分）を正方形に。名前は予定表での呼び名（名字） */
+function rtSheet(){
+  const r = S.routeMine, rows = ((r && r.rows) || []).filter(v => !v.st);
+  if (!r || !r.rows) return '<div class="hint" style="font-size:15px">ルート表がまだ届いていません（事務所のアプリから送られると、ここに出ます）。</div>';
+  if (!rows.length) return '<div class="hint" style="font-size:15px">ルート表に予定が入っていません。</div>';
+  const SL = 15, LW = 32, HS = 20, wk = ['月', '火', '水', '木', '金', '土', '日'];
+  let a = Math.floor(Math.min(...rows.map(v => v.start)) / 60) * 60, b = Math.ceil(Math.max(...rows.map(v => v.end)) / 60) * 60;
+  while (b - a < 300){ if (a > 420) a -= 60; if (b - a < 300) b += 60; }
+  const slots = (b - a) / SL, fit = Math.floor((($('#main') || document.body).clientWidth - 60 - LW) / slots), C = innerWidth < 760 ? 44 : Math.max(38, Math.min(56, fit)), W = LW + slots * C;
+  const X = m => LW + (m - a) / SL * C, nD = Math.max(5, ...rows.map(v => v.day + 1));
+  const short = v => v.y || v.name, cnt = {}; for (const v of rows) (cnt[short(v)] ||= new Set()).add(v.name);
+  const nm = v => cnt[short(v)].size > 1 ? v.name : short(v), fsz = n => n.length <= 2 ? 15 : n.length <= 3 ? 13 : n.length <= 6 ? 12 : 10;
+  const col = v => { const i = v.c, no = i == null || i < 0, hu = no ? 0 : (i * 137.508 + 200) % 360, sa = no ? 0 : 62; return `background:hsl(${hu} ${sa}% 92%);border-color:hsl(${hu} ${Math.max(0, sa - 10)}% 58%);color:hsl(${hu} ${sa}% 22%)`; };
+  let h = `<div class="ms-wrap"><div class="ms" style="width:${W}px"><div class="ms-hd">`;
+  for (let m = a; m < b; m += 60) h += `<span class="ms-hr" style="left:${X(m)}px">${m / 60}:00</span>`;
+  h += '</div>';
+  for (let d = 0; d < nD; d++){
+    const vs = rows.filter(v => v.day === d).sort((p, q) => p.start - q.start || p.end - q.end), ends = [], runs = [];
+    const it = vs.map(v => { let l = ends.findIndex(e => e <= v.start); if (l < 0){ l = ends.length; ends.push(0); } ends[l] = v.end; return { v, l }; });
+    for (const v of vs){ const k = v.fac === '個人' ? '個人|' + v.name : v.fac, q = runs[runs.length - 1]; if (q && q.k === k && v.start <= q.end + 30) q.end = Math.max(q.end, v.end); else runs.push({ k, v, start:v.start, end:v.end }); }
+    h += `<div class="ms-row" style="height:${ends.length ? HS + ends.length * C + 2 : 26}px;background-image:repeating-linear-gradient(90deg,#9aa3ad 0 1px,transparent 1px ${C * 4}px),repeating-linear-gradient(90deg,#e6e9ec 0 1px,transparent 1px ${C}px);background-position:${LW}px 0"><div class="ms-lab" style="width:${LW}px">${wk[d]}</div>`;
+    for (const q of runs) h += `<div class="ms-st" style="left:${X(q.start) + 1}px;width:${(q.end - q.start) / SL * C - 2}px;${col(q.v)}">${esc(q.v.fac)}</div>`;
+    for (const { v, l } of it) h += `<div class="ms-b" title="${hm(v.start)}〜${hm(v.end)} ${esc(v.name)} 様（${esc(v.fac)}）" style="left:${X(v.start) + 1}px;top:${HS + l * C + 1}px;width:${Math.max(1, (v.end - v.start) / SL) * C - 2}px;height:${C - 2}px;font-size:${fsz(nm(v))}px;${col(v)}">${esc(nm(v))}</div>`;
+    h += '</div>';
+  }
+  return h + `</div></div><div class="hint" style="margin-top:4px">${mdS(r.at.slice(0, 10))} 時点。${W > innerWidth - 40 ? '◀▶ 表を横にずらすと、ほかの時間が見られます。' : ''}</div>`;
+}
+const hm = m => m == null ? '' : Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
+const JC_GIVE = [['dou', '同意書'], ['rep', '施術報告書']];
+// 施術者用「🗺 ルート表の確認」
+function viewRt(){
+  const mk = ui.jm ||= monthKey(new Date()), m = +mk.slice(5), x = jcSum(mk, STAFF), h = x.h, open = x.rchg.filter(r => !r.done), r = ui.rc ||= { pid:'', text:'', from:'' }, n = ui.nw ||= { pid:'', from:'' };
+  const list = x.rchg.map(q => `<div class="jcs-li">${q.name ? '<b>' + esc(q.name) + '様</b>　' : ''}${esc(q.text)}${q.from ? `（${mdS(q.from)}から）` : ''}　${q.done ? '<span class="tag ok">事務所で直しました</span>' : `<span class="tag">事務所の確認待ち</span> <button class="small" data-act="jcRDel" data-v="${q.id}">取り消す</button>`}</div>`).join('');
+  const form = ui.jcR ? `<div class="jcs-form">${jcPSel('rc', r.pid)}<input type="text" data-rc="text" value="${esc(r.text)}" placeholder="どう変わるか（例：火曜 10:00 → 10:30）">
       <div>いつから <input type="date" data-rc="from" value="${r.from}"> <span class="hint">わからなければ空のまま</span></div><div><button class="primary" data-act="jcRSend">事務所に送る</button> <button data-act="jcRForm">やめる</button></div></div>` : '';
-  out.push(card(++no, `${m}月のルート表の確認`, '早めに', !!h.route || S2.rchg.length > 0,
-    `<div class="hint">下のルート表を見て、時間や曜日がちがっていないか確かめてください。</div>${jcRouteTable()}${rList}
-     <div class="jcs-bs" style="margin-top:8px">${rOpen.length ? '' : `<button class="jcs-b big ${h.route ? 'on' : ''}" data-act="jcRouteOk">${h.route ? '✓ ' : ''}変更なし</button>`}${ui.jcR ? '' : `<button class="jcs-b big" data-act="jcRForm">変更がある</button>`}</div>${rForm}`));
-  // 休み
-  const offTxt = S2.offs.map(r => `<div class="jcs-li">${offDays(r)}　${offSub(r)}${r.done ? '' : ' <span class="tag">事務所の確認待ち</span>'}</div>`).join('');
-  out.push(card(++no, `${nm}月のお休み`, '15日の午前中まで', S2.offs.length > 0 || !!h.offNone,
-    `${offTxt}<div class="jcs-bs" style="margin-top:6px">${S2.offs.length ? '' : `<button class="jcs-b big ${h.offNone ? 'on' : ''}" data-act="jcOffNone">${h.offNone ? '✓ ' : ''}休みはなし</button>`}<button class="jcs-b big" data-tab="offreq">休みの連絡を送る</button></div>`));
-  // 医師向け報告書（一覧は報告書のタブにあるので、数だけ）
-  const drLeft = S2.dr.list.filter(x => !x.done).length;
-  if (S2.dr.list.length) out.push(card(++no, '医師向け報告書', `${m}月末まで`, !drLeft,
-    `<div class="jcs-bs"><span style="font-size:17px">${drLeft ? `あと <b>${drLeft}</b> 人` : '全員できています'}</span>${drLeft ? '<button class="jcs-b big" data-tab="doctor">報告書を作る</button>' : ''}</div>`));
-  // 新規（変形）：あるときだけ
-  const n = ui.nw ||= { pid:'', from:'' };
-  const nList = S2.nw.map(x => `<div class="jcs-li"><b>${esc(x.name)}様</b>${x.from ? `（${mdS(x.from)}から）` : ''}　${x.done ? '<span class="tag ok">事務所で確認しました</span>' : `<span class="tag">事務所の確認待ち</span> <button class="small" data-act="jcNDel" data-v="${x.id}">取り消す</button>`}</div>`).join('');
-  out.push(card('＋', '新しく変形徒手矯正で始まった人がいるとき', '', false,
-    `${nList}${ui.jcN ? `<div class="jcs-form">${jcPSel('nw', n.pid)}<div>始めた日 <input type="date" data-nw="from" value="${n.from}"></div><div><button class="primary" data-act="jcNSend">事務所に知らせる</button> <button data-act="jcNForm">やめる</button></div></div>`
-      : '<div class="jcs-bs"><button class="jcs-b" data-act="jcNForm">知らせる</button></div>'}`, 'opt'));
-  const left = no - out.filter(x => x.includes('jcs-card ok') && !x.includes('jcs-no">＋')).length;
-  return `<div class="jcs-top">${m}月の事務チェック表　${left > 0 ? `<b>あと ${left} つ</b>` : '<b class="jc-ok">✓ ぜんぶ終わりました</b>'}</div>${out.join('')}`;
+  const nList = x.nw.map(q => `<div class="jcs-li"><b>${esc(q.name)}様</b>${q.from ? `（${mdS(q.from)}から）` : ''}　${q.done ? '<span class="tag ok">事務所で確認しました</span>' : `<span class="tag">事務所の確認待ち</span> <button class="small" data-act="jcNDel" data-v="${q.id}">取り消す</button>`}</div>`).join('');
+  return `${connectNote()}<div class="toolbar">${monthNav('jm')}</div>${jcMemoHTML(mk)}
+    <div class="jc-h"><b>${m}月の週間ルート表</b><span class="due">早めに</span></div>${rtSheet()}
+    <div class="hint" style="font-size:15px;margin-top:10px">時間や曜日がちがっていないか見て、どちらかを押してください。</div>
+    <div class="jcs-bs" style="margin:8px 0">${open.length ? '' : `<button class="jcs-b big ${h.route ? 'on' : ''}" data-act="jcRouteOk">${h.route ? '✓ 変更なし<small>' + mdS(h.route) + '</small>' : '変更なし'}</button>`}${ui.jcR ? '' : '<button class="jcs-b big" data-act="jcRForm">変更がある</button>'}</div>${list}${form}
+    <div class="jc-h" style="margin-top:22px"><b>新しく変形徒手矯正で始まった人がいるとき</b></div>${nList}
+    ${ui.jcN ? `<div class="jcs-form">${jcPSel('nw', n.pid)}<div>始めた日 <input type="date" data-nw="from" value="${n.from}"></div><div><button class="primary" data-act="jcNSend">事務所に知らせる</button> <button data-act="jcNForm">やめる</button></div></div>`
+      : '<div class="jcs-bs"><button class="jcs-b" data-act="jcNForm">知らせる</button></div>'}`;
 }
 const jcPrintDoc = (mk, th) => `<div class="doc lsw jcp"><div class="dl-h"><b>${+mk.slice(5)}月　事務チェック表</b><span style="margin-left:auto;font-size:13pt"><b>${esc(th)}</b></span></div>${jcSheetHTML(mk, th, 'print')}</div>`;
 /* ---- 施設カレンダー（施術者用・見るだけ）：事務所のルート表アプリで確定したカレンダーが「施設カレンダー.json」で届く ---- */
@@ -2523,14 +2526,15 @@ function viewHome(){
   const mk = ui.month, list = nippoTargets(), left = list.filter(p => !nippoOf(p.id, mk)).length;
   const D = simpleDoctorLists(ui.dmonth), dleft = D.late.length + D.due.length;
   const card = (tab, ic, title, sub, todo) => `<button class="hcard" data-tab="${tab}"><span class="ic">${ic}</span><span><b>${title}</b><span class="sub ${todo ? 'todo' : ''}">${sub}</span></span><span class="go">›</span></button>`;
-  return `<div class="home"><h2>${esc(STAFF)}さん、おつかれさまです</h2>${connectNote()}
+  return `<div class="home"><h2>${esc(STAFF)}さん、おつかれさまです</h2>${connectNote()}${jcMemoHTML(monthKey(new Date()))}
     ${HUB ? '<button class="hcard" data-act="hubGo" data-v="route"><span class="ic">📅</span><span><b>予定（ルート表）</b><span class="sub">自分の訪問予定を見る</span></span><span class="go">›</span></button>' : ''}
     ${card('maru', '⭕', '〇×表をつける', '施術した日に 〇、お休みの日に ×')}
     ${card('nippo', '📝', '個人日報を作る', list.length ? (left ? `${+mk.slice(5)}月分　あと ${left} 人` : `${+mk.slice(5)}月分　✅ 全員できています`) : '対象の患者さんはいません', left)}
     ${card('doctor', '🩺', '医師向け報告書を作る', dleft ? `${+ui.dmonth.slice(5)}月末が締切　あと ${dleft} 人` : `${+ui.dmonth.slice(5)}月末の締切　✅ ありません`, dleft)}
     ${(() => { if (!S.payMine || payStaffOff()) return ''; const mk = payStaffMonth(), q = payReq(mk);
       return card('pay', '💴', '委託費の請求', q && q.sub ? `${+mk.slice(5)}月分　✅ 事務所に提出しました（${mdS(q.sub.at)}）` : `${+mk.slice(5)}月分　請求書を作って事務所に提出します`, !(q && q.sub)); })()}
-    ${card('jc', '📋', '事務チェック表', jcHomeSub(), jcHomeTodo())}
+    ${card('col', '📥', '集金・回収', colHomeSub(), colHomeTodo())}
+    ${card('rt', '🗺', 'ルート表の確認', rtHomeSub(), rtHomeTodo())}
     ${(() => { const n = S.mon.filter(monWait).length; return card('mon', '🩺', '問診シート（体験会）', n ? `📨 事務所から ${n}件 届いています（未記入）` : '体験会のときに書いて、事務所に送ります', n); })()}
     ${card('offreq', '✉', '休みの連絡', (() => { const n = S.offreq.filter(r => r.th === STAFF && !r.done && !r.cancel).length; return n ? `事務所の確認待ち ${n} 件` : '休む日と振替を事務所に送ります'; })())}
     ${card('end', '🏁', '終了を報告する', (() => { const n = S.patients.filter(p => p.active && p.end && p.end.fromStaff && p.endReport && !p.endReport.ok).length; return n ? `事務所の確認待ち ${n} 件` : '逝去・退所などで終わった方を事務所に知らせます'; })())}
@@ -5135,13 +5139,14 @@ const ACT = {
     HUB.show('route'); },
   jcTog: v => { const [id, k] = v.split('|'); commit(() => { const x = S.jc.find(y => y.id === id); if (x) x[k] = x[k] ? '' : todayStr(); }, '保存しました'); },
   jcDel: id => { const x = S.jc.find(y => y.id === id); if (!x || !confirm(`${x.name}さんの行を消しますか？${x.hai || x.kai || x.hen || x.note ? '\n（施術者がつけたチェック・備考も消えます）' : ''}`)) return; commit(() => { S.jc = S.jc.filter(y => y.id !== id); }, '消しました'); },
+  jcAddAll: th => jcAdd(ui.jm, th, 'rec', '__all'),
   jcAddDou: v => { const [th, pid] = v.split('|'); jcAdd(ui.jm, th, 'dou', pid); },
   jcCopy: th => jcCopyPrev(ui.jm, [th]),
   jcCopyAll: () => jcCopyPrev(ui.jm, jcThs()),
   jcHTog: v => { const [k, th0] = v.split('|'), th = STAFF || th0, mk = ui.jm; if (!th) return;
-    if (STAFF ? !/^(douChk|got_)/.test(k) : !/^give_/.test(k)) return;   // 施術者は「確認した・受け取った」、事務所は「渡した」だけ
+    if (STAFF ? !/^got_/.test(k) : !/^give_/.test(k)) return;   // 施術者は「受け取った」、事務所は「渡した」だけ
     const cur = jcHead(mk, th)[k]; jcSetHead(mk, th, { [k]:cur ? '' : todayStr() }, cur ? '取り消しました' : '保存しました'); },
-  jcOffNone: () => { const mk = ui.jm, h = jcHead(mk, STAFF), nm = +shiftMonth(mk, 1).slice(5);
+  jcOffNone: () => { const mk = monthKey(new Date()), h = jcHead(mk, STAFF), nm = +shiftMonth(mk, 1).slice(5);
     if (h.offNone){ if (confirm(`「${nm}月の休みは なし」を取り消しますか？`)) jcSetHead(mk, STAFF, { offNone:'' }, '取り消しました'); return; }
     if (confirm(`${nm}月の休みは「なし」と事務所に伝えますか？`)) jcSetHead(mk, STAFF, { offNone:todayStr() }, `${nm}月の休みは なし と伝えました`); },
   jcPrint: () => doPrint(jcPrintDoc(ui.jm, STAFF || ui.jT)),
@@ -5263,7 +5268,6 @@ $('#main').addEventListener('change', e => {
   if (el.dataset.jcn) return commit(() => { const x = S.jc.find(y => y.id === el.dataset.jcn); if (x) x.note = el.value.trim(); }, '保存しました', { noRender:true });
   if (el.dataset.jcp) return commit(() => { const x = S.jc.find(y => y.id === el.dataset.jcp); if (x) x.pay = el.value; }, '保存しました');
   if (el.dataset.jcadd){ const [sec, th] = el.dataset.jcadd.split('|'); if (el.value) jcAdd(ui.jm, th, sec, el.value); return; }
-  if (el.dataset.jch) return jcSetHead(ui.jm, STAFF, { [el.dataset.jch]:el.value.trim() }, '保存しました', true);
   if (el.dataset.jcm !== undefined) return jcSetHead(ui.jm, el.dataset.jcm, { memo:el.value.trim() }, '事務所からのメモを保存しました', true);
   if (el.dataset.f){ ui[el.dataset.f] = el.value; render(); return; }
   if (el.dataset.prate !== undefined){ const th = ui.pT, pid = el.dataset.prate, v = el.value === '' ? null : +el.value / 100;
@@ -5311,10 +5315,10 @@ window.addEventListener('resize', () => { sizePreview(); if (PV && dlg.open && $
 if (STAFF){ $('#roleTag').innerHTML = ` <span class="tag" style="font-size:13px;vertical-align:middle">${esc(STAFF)}さん用</span>`; document.title = `セリオ 書類作成（${STAFF}さん用）`;
   document.body.classList.add('simple');
   const tabs = $('#tabs');
-  tabs.querySelector('[data-tab="settings"]').insertAdjacentHTML('beforebegin', '<button data-tab="offreq">✉ 休みの連絡</button><button data-tab="end">🏁 終了を報告する</button><button data-tab="cal">🗓 施設カレンダー</button>');
+  tabs.querySelector('[data-tab="settings"]').insertAdjacentHTML('beforebegin', '<button data-tab="col">📥 集金・回収</button><button data-tab="rt">🗺 ルート表の確認</button><button data-tab="offreq">✉ 休みの連絡</button><button data-tab="end">🏁 終了を報告する</button><button data-tab="cal">🗓 施設カレンダー</button>');
   Cal.init();
   tabs.querySelectorAll('button').forEach(b => { if (!SIMPLE_TABS.includes(b.dataset.tab)) b.style.display = 'none'; });
-  const lb = { maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書', consent:'📄 同意書', pay:'💴 委託費の請求', jc:'📋 事務チェック表', settings:'設定' };
+  const lb = { maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書', consent:'📄 同意書', pay:'💴 委託費の請求', settings:'設定' };
   for (const [k, t] of Object.entries(lb)){ const b = tabs.querySelector(`[data-tab="${k}"]`); if (b) b.firstChild.textContent = t + ' '; }
   document.querySelector('.head-right a[href*="使い方ガイド"]')?.remove();
   ui.tab = 'home';
