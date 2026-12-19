@@ -2805,9 +2805,10 @@ async function douiPatientDirs(p){
   if (!Sync.dir) return [];
   let base; try { base = await Sync.dir.getDirectoryHandle(DOUI_IMG); } catch(e){ return []; }
   const tops = STAFF ? [['', base]] : (await douiEntries(base)).filter(([, x]) => x.kind === 'directory');
-  const k = nmKey(p.name), hits = [];
-  for (const [tn, t] of tops) for (const [n, x] of await douiEntries(t)){ if (x.kind !== 'directory') continue; const ps = douiParts(n);
-    if (nmKey(ps[ps.length - 1]) === k || nmKey(ps.join('')) === k || (ps.length > 1 && nmKey(ps.slice(1).join('')) === k)) hits.push({ name:n, dir:x, who:tn, fac:ps.length > 1 ? ps.slice(0, -1).join('') : '' }); }
+  const all = [];
+  for (const [tn, t] of tops) for (const [n, x] of await douiEntries(t)) if (x.kind === 'directory'){ const ps = douiParts(n); all.push({ name:n, dir:x, who:tn, ps, fac:ps.length > 1 ? ps.slice(0, -1).join('') : '' }); }
+  const find = k => !k ? [] : all.filter(({ ps }) => nmKey(ps[ps.length - 1]) === k || nmKey(ps.join('')) === k || (ps.length > 1 && nmKey(ps.slice(1).join('')) === k));
+  let hits = find(nmKey(p.name)); if (!hits.length) hits = find(nmKey(routeName(p.rName)));   // 書類の名前になければ、ルート表の名前でも探す
   if (hits.length < 2) return hits;
   const fk = nmKey(p.facility || '').slice(0, 2), ff = fk ? hits.filter(h => nmKey(h.fac).startsWith(fk)) : [];
   return ff.length ? ff : hits;

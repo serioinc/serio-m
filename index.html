@@ -543,8 +543,8 @@ async function douiFolders(){
   douiDirs = { at:Date.now(), list }; return list;
 }
 const douiNoKakko = n => String(n || '').replace(/[(（][^)）]*[)）]/g, '').trim();
-function douiMatch(list, rp){
-  const k = nmKey(douiNoKakko(routeName(rp.name))); if (!k) return [];
+function douiMatch(list, rp, name = rp.name){
+  const k = nmKey(douiNoKakko(routeName(name))); if (!k) return [];
   const hits = list.filter(f => { const n = douiNoKakko(f.name).replace(/^[□■◇◆☆★※]+/, ''), parts = n.split(/[\s　]+/).filter(Boolean);
     return nmKey(parts[parts.length - 1]) === k || (parts.length > 1 && nmKey(parts.slice(1).join('')) === k) || nmKey(n) === k; });
   if (hits.length < 2) return hits;
@@ -562,11 +562,21 @@ async function douiImg(path){
   const b = new Blob([await r.arrayBuffer()], { type });
   return await new Promise((ok, ng) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = ng; fr.readAsDataURL(b); });
 }
+// ルート表の名前で探し、なければ書類の名前で探す（字がちがっていても聞かないように。本人 2026-12-20）
+function douiFind(list, rp){
+  const h = douiMatch(list, rp); if (h.length) return h;
+  const p = ((data.docs || {}).patients || []).find(x => x.routeId === rp.id); return p ? douiMatch(list, rp, p.name) : [];
+}
+// 1回選んだフォルダは、このスマホで覚える（次からは聞かない。名前だけを覚え、写真は残さない）
+const DOUI_PICK = 'serio-m-doui';
+const douiPicked = rpid => (jget(DOUI_PICK) || {})[rpid] || '';
+function douiRemember(rpid, name){ const m = jget(DOUI_PICK) || {}; if (name) m[rpid] = name; else delete m[rpid]; jset(DOUI_PICK, m); }
 async function douiOpen(rpid){
   const rp = data.route.patients.find(p => p.id === rpid); if (!rp) return;
   ui.doui = { rpid, name:rp.name, files:[], idx:0, src:'', zoom:1, msg:'同意書を探しています…' }; render();
   try {
-    const all = await douiFolders(), dirs = douiMatch(all, rp);
+    const all = await douiFolders(), own = douiFind(all, rp), kept = own.length === 1 ? [] : all.filter(x => x.name === douiPicked(rpid)), dirs = kept.length === 1 ? kept : own;
+    if (ui.doui) ui.doui.kept = kept.length === 1;
     if (dirs.length > 1){ if (ui.doui && ui.doui.rpid === rpid){ ui.doui.pick = dirs.map(x => ({ name:x.name, path:x.path })); ui.doui.many = true; ui.doui.msg = ''; render(); } return; }
     if (!dirs.length){ if (ui.doui && ui.doui.rpid === rpid){ ui.doui.many = false; ui.doui.pick = all.map(x => ({ name:x.name, path:x.path })).sort((a, b) => a.name.localeCompare(b.name, 'ja')); ui.doui.msg = ''; render(); } return; }
     await douiFiles(rpid, dirs);
@@ -610,15 +620,16 @@ function douiHTML(){
   const files = d.files.length > 1 ? `<div class="dv-files">${d.files.map((f, i) => `<button class="${i === d.idx ? 'on' : ''}" data-act="dvFile" data-v="${i}">${esc(douiLabel(f.name))}</button>`).join('')}</div>` : '';
   const title = d.files[d.idx] ? douiLabel(d.files[d.idx].name) + ' 同意書' : '同意書';
   const body = d.src ? `<img src="${d.src}" alt="同意書" style="width:${Math.round(d.zoom * 100)}%" onerror="this.outerHTML='<div class=&quot;dv-msg&quot;>この写真はiPhoneの形（HEIC）なので、<br>このスマホ・PCでは見られません。<br>事務所に連絡してください。</div>'">`
-    : d.pick ? `<div class="dv-msg" style="text-align:left">「${INFO_DIR}」${d.many ? 'に、同じ名前のフォルダが2つ以上あります。' : 'に、この方の名前のフォルダが見つかりませんでした（字がちがうかもしれません）。'}<br>この方のフォルダを選んでください。</div>${d.pick.map((x, i) => `<button class="btn" data-act="dvDir" data-v="${i}" style="display:block;width:calc(100% - 24px);margin:0 12px 8px;text-align:left">📁 ${esc(x.name)}</button>`).join('') || '<div class="dv-msg">フォルダがありません</div>'}`
+    : d.pick ? `<div class="dv-msg" style="text-align:left">「${INFO_DIR}」${d.many ? 'に、同じ名前のフォルダが2つ以上あります。' : 'に、この方の名前のフォルダが見つかりませんでした（字がちがうかもしれません）。'}<br>この方のフォルダを選んでください。<b>1回選ぶと、次からは聞きません。</b></div>${d.pick.map((x, i) => `<button class="btn" data-act="dvDir" data-v="${i}" style="display:block;width:calc(100% - 24px);margin:0 12px 8px;text-align:left">📁 ${esc(x.name)}</button>`).join('') || '<div class="dv-msg">フォルダがありません</div>'}`
     : `<div class="dv-msg">${d.msg && /…$/.test(d.msg) ? '<span class="spin"></span><br>' : ''}${esc(d.msg || '').replace(/\n/g, '<br>')}</div>`;
-  return `<div class="dv"><div class="dv-bar"><b>${esc(routeName(d.name))} 様　${esc(title)}</b>${d.src ? '<button data-act="dvZoom" data-v="-">－</button><button data-act="dvZoom" data-v="+">＋</button>' : ''}<button data-act="dvClose">✕</button></div>${files}<div class="dv-area">${body}</div></div>`;
+  return `<div class="dv"><div class="dv-bar"><b>${esc(routeName(d.name))} 様　${esc(title)}</b>${d.src ? '<button data-act="dvZoom" data-v="-">－</button><button data-act="dvZoom" data-v="+">＋</button>' : ''}<button data-act="dvClose">✕</button></div>${files}${d.kept && !d.pick ? '<button class="btn" data-act="dvRe" style="margin:6px 12px;font-size:14px">📁 ちがう方のときは、フォルダを選び直す</button>' : ''}<div class="dv-area">${body}</div></div>`;
 }
 Object.assign(ACT, {
   shDoui: () => { const s = ui.sheet; if (s) douiOpen(s.rpid); },
   dvOpen: id => douiOpen(id),
   dvFile: i => douiShow(+i),
-  dvDir: i => { const d = ui.doui; if (!d || !d.pick || !d.pick[+i]) return; const dir = d.pick[+i]; d.pick = null; d.msg = '同意書を探しています…'; render(); douiFiles(d.rpid, [dir]); },
+  dvDir: i => { const d = ui.doui; if (!d || !d.pick || !d.pick[+i]) return; const dir = d.pick[+i]; douiRemember(d.rpid, dir.name); d.kept = true; d.pick = null; d.msg = '同意書を探しています…'; render(); douiFiles(d.rpid, [dir]); },
+  dvRe: () => { const d = ui.doui; if (!d) return; douiRemember(d.rpid, ''); douiOpen(d.rpid); },
   dvZoom: v => { const d = ui.doui; if (!d) return; d.zoom = Math.min(4, Math.max(1, d.zoom * (v === '+' ? 1.5 : 1 / 1.5))); if (d.zoom < 1.05) d.zoom = 1; render(); },
   dvClose: () => { ui.doui = null; render(); },
 });
