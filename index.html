@@ -92,6 +92,7 @@ nav.tabs button.on{ color:var(--accent); font-weight:bold; }
 .mkbtns button{font-size:34px;font-weight:bold;padding:14px 0 10px;border-radius:14px;border:2px solid var(--line);background:#fff;line-height:1.1}
 .mkbtns button small{display:block;font-size:14px;font-weight:normal;margin-top:4px;color:#1d2321}
 .mkbtns .o{color:#1d6b3a;border-color:#9fd6aa;background:#eef9f0}
+.mkbtns .sp{color:#7a2fa0;border-color:#d3b3e6;background:#f8f0fc;font-size:26px}
 .mkbtns .x{color:#c0392b;border-color:#f1bcbc;background:#fdeeee}
 .mkbtns button.on{outline:3px solid #1d2321;outline-offset:1px}
 .why button{display:block;width:100%;text-align:left;padding:13px 14px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:17px;color:#1d2321}
@@ -478,7 +479,7 @@ function dayAllOBtn(ds, items){
 function mkBadge(rp, ds){
   if (!data.docs) return ''; const pid = docsPid(rp); if (!pid || (afterEnd(rp, ds) && !markOf(pid, ds).m)) return '';
   const k = markOf(pid, ds), v = esc(rp.id);
-  return `<div class="qk"><button class="qo ${k.m === '〇' ? 'on' : ''}" data-act="qO" data-v="${v}" aria-label="〇（施術した）">〇</button>
+  return `<div class="qk"><button class="qo ${isO(k.m) ? 'on' : ''}" data-act="qO" data-v="${v}" aria-label="${isO(k.m) ? k.m : '〇'}（施術した）">${isO(k.m) ? k.m : '〇'}</button>
     <button class="qx ${k.m === '×' ? 'on' : ''}" data-act="qX" data-v="${v}" aria-label="×（お休み）">×${k.m === '×' ? `<small>${esc(shortWhy(k.why))}</small>` : ''}</button></div>`;
 }
 // 入院などで期間を選んだとき：その間の、この人の訪問曜日に × を入れる（最初の日は必ず）
@@ -487,14 +488,17 @@ function periodDates(rp, ds, n){
   for (let i = 1; i < n; i++){ const d = addDays(ds, i); if (days.has(wdIx(d))) out.push(d); }
   return out;
 }
+// 新＝施術を始めた日、終＝施術を終えた日。どちらも施術1回と数える（本人 2026-12-20）
+const isO = m => m === '〇' || m === '新' || m === '終';
 function setMarks(d, pid, dates, mark, why){
+  const end = (((d.patients || []).find(x => x.id === pid) || {}).end || {}), endDs = typeof end === 'string' ? end : end.date || '';
   for (const ds of dates){
     const mk = ds.slice(0, 7), k = dayKey(ds);
     let r = d.maru.find(x => x.pid === pid && x.month === mk);
     if (!r){ r = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; d.maru.push(r); }
     r.d ||= {};
-    if (ds !== dates[0] && r.d[k] === '〇') continue;   // 期間の中で、もう〇がついている日はそのまま
-    if (mark) r.d[k] = mark; else delete r.d[k];
+    if (ds !== dates[0] && isO(r.d[k])) continue;   // 期間の中で、もう〇がついている日はそのまま
+    if (mark) r.d[k] = mark === '〇' && endDs === ds ? '終' : mark; else delete r.d[k];
     if (mark === '×' && why) r.why = { ...(r.why || {}), [k]:why };
     else if (r.why){ delete r.why[k]; if (!Object.keys(r.why).length) delete r.why; }
     r.u = Date.now();
@@ -515,7 +519,7 @@ function sheetHTML(){
   const wrap = b => `<div class="sheet-bg" data-act="shClose"></div><div class="sheet">${head}${b}</div>`;
   if (!pid) return wrap(`<div class="banner warn" style="margin-top:10px">この方は、書類（〇×表）にまだ入っていません。事務所に連絡してください。</div><button class="btn big" data-act="shDoui" style="margin-bottom:8px">📄 同意書を見る</button><button class="btn big" data-act="shClose">閉じる</button>`);
   const cur = markOf(pid, s.ds);
-  const now = cur.m ? `<div style="margin-top:8px">今：<b style="color:${cur.m === '〇' ? '#1d6b3a' : '#c0392b'}">${cur.m}</b>${cur.why ? '　' + esc(cur.why) : ''}</div>` : '<div class="hint" style="margin-top:8px">まだ〇×がついていません</div>';
+  const now = cur.m ? `<div style="margin-top:8px">今：<b style="color:${isO(cur.m) ? '#1d6b3a' : '#c0392b'}">${cur.m}</b>${cur.why ? '　' + esc(cur.why) : ''}</div>` : '<div class="hint" style="margin-top:8px">まだ〇×がついていません</div>';
   if (s.step === 'line') return wrap(`<div style="margin:12px 0 6px"><b>${s.cancel ? '休みを取り消しました' : '休みを入れました'}。LINEでも知らせますか？</b></div><div class="hint">LINEが開いたら、送り先のグループを選んで送ってください。</div>
     <div class="ltx">${esc(s.text)}</div>${lineBtn(s.text)}<button class="btn big" data-act="shClose" style="width:100%;margin-top:8px">知らせない</button>`);
   if (s.step === 'why') return wrap((cur.m === '×' ? now + `<div style="margin-top:8px">${lineBtn(offText(rp, [s.ds], cur.why))}</div>` : now) + `<div style="margin:14px 0 8px"><b>× の理由を選んでください</b></div>
@@ -526,7 +530,9 @@ function sheetHTML(){
     <div class="per">${PERIOD.map(([n, l]) => `<button data-act="shPer" data-v="${n}">${l}</button>`).join('')}</div>
     <button class="btn" data-act="shBack">◀ もどる</button>`);
   return wrap(now + `<div class="mkbtns"><button class="o ${cur.m === '〇' ? 'on' : ''}" data-act="shO">〇<small>施術した</small></button>
-      <button class="x ${cur.m === '×' ? 'on' : ''}" data-act="shX">×<small>お休み</small></button></div>
+      <button class="x ${cur.m === '×' ? 'on' : ''}" data-act="shX">×<small>お休み</small></button>
+      <button class="o sp ${cur.m === '新' ? 'on' : ''}" data-act="shSp" data-v="新">新<small>施術を始めた日</small></button>
+      <button class="o sp ${cur.m === '終' ? 'on' : ''}" data-act="shSp" data-v="終">終<small>施術を終えた日</small></button></div>
     <button class="btn big" data-act="shDoui" style="margin:0 0 10px">📄 同意書を見る</button>
     <div style="display:flex;gap:8px;justify-content:space-between">${cur.m ? '<button class="btn danger" data-act="shClear">〇×を消す</button>' : '<span></span>'}<button class="btn" data-act="shClose">閉じる</button></div>`);
 }
@@ -659,6 +665,7 @@ Object.assign(ACT, {
   shLine: () => setTimeout(() => { ui.sheet = null; render(); }, 400),   // リンクでLINEを開いてから閉じる
   shBack: () => { ui.sheet.step = ui.sheet.step === 'per' ? 'why' : 'main'; render(); },
   shO: () => { const s = ui.sheet; if (s.ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return; saveMark([s.ds], '〇', '', '〇をつけました'); },
+  shSp: k => { const s = ui.sheet; if (s.ds > todayStr() && !confirm(`まだ先の日です。「${k}」をつけますか？`)) return; saveMark([s.ds], k, '', `「${k}」をつけました（1回と数えます）`); },
   shX: () => { ui.sheet.step = 'why'; render(); },
   shWhy: w => { const s = ui.sheet; if (LONG.includes(w)){ s.why = w; s.step = 'per'; return render(); } saveMark([s.ds], '×', w, `×（${w}）をつけました`); },
   shPer: n => { const s = ui.sheet, rp = data.route.patients.find(p => p.id === s.rpid), d = +n, lab = (PERIOD.find(x => x[0] === d) || [])[1];
@@ -668,7 +675,7 @@ Object.assign(ACT, {
   shClear: () => { const s = ui.sheet; saveMark([s.ds], '', '', '〇×を消しました'); },
   // 予定の行の 〇・× ボタン
   qO: rpid => { const rp = data.route.patients.find(p => p.id === rpid), pid = rp && docsPid(rp); if (!pid) return; const ds = ui.day;
-    if (markOf(pid, ds).m === '〇'){ if (confirm('〇を消しますか？')) saveMarkFor(rpid, [ds], '', '', '〇を消しました'); return; }
+    const m0 = markOf(pid, ds).m; if (isO(m0)){ if (confirm(`${m0}を消しますか？`)) saveMarkFor(rpid, [ds], '', '', `${m0}を消しました`); return; }
     if (ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return;
     saveMarkFor(rpid, [ds], '〇', '', '〇をつけました'); },
   qX: rpid => { if (lockedDay(ui.day)) return toast(lockMsg(ui.day)); ui.sheet = { rpid, ds:ui.day, step:'why', quick:true }; render(); },
