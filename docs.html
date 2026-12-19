@@ -1261,15 +1261,15 @@ function candidateDays(p, mk){
   }
   return out;
 }
-// 上旬・中旬・下旬から1日ずつ（訪問曜日から選ぶ）
-function suggestDays(p, mk){
-  const c = candidateDays(p, mk), parts = [c.filter(d => d <= 10), c.filter(d => d > 10 && d <= 20), c.filter(d => d > 20)];
+// 3日なら上旬・中旬・下旬、2日なら前半・後半から1日ずつ（訪問曜日から選ぶ）
+function suggestDays(p, mk, n = 3){
+  const c = candidateDays(p, mk), parts = n >= 3 ? [c.filter(d => d <= 10), c.filter(d => d > 10 && d <= 20), c.filter(d => d > 20)] : n === 2 ? [c.filter(d => d <= 15), c.filter(d => d > 15)] : [c];
   // 何通りか試して、日にちの間がなるべく空く組み合わせ（5日以上）を選ぶ
   let best = null, bestGap = -1;
   for (let t = 0; t < 40; t++){
     const out = [];
     for (const part of parts){ const ok = part.filter(d => !out.includes(d)); if (ok.length) out.push(rnd(ok)); }
-    for (const d of shuffle(c)) if (out.length < 3 && !out.includes(d)) out.push(d);
+    for (const d of shuffle(c)) if (out.length < n && !out.includes(d)) out.push(d);
     out.sort((a, b) => a - b);
     const gap = Math.min(99, ...out.slice(1).map((d, i) => d - out[i]));
     if (gap > bestGap){ best = out; bestGap = gap; }
@@ -1285,21 +1285,15 @@ function commentGroups(sites){
   const list = S.commentList.filter(g => gs.has(g.group));
   return list.length ? list : S.commentList;
 }
-// 部位がばらけるように、違うグループから1つずつ選ぶ（前の2か月と同じコメントは避ける）
-function pickComments(p, n, avoid, keep){
-  const sites = shuffle(p.sites && p.sites.length ? p.sites : SITES), out = (keep || []).slice(0, n);
-  const used = new Set([...(avoid || []), ...out]);
-  let si = 0, guard = 0;
-  while (out.length < n && guard++ < 200){
-    const groups = commentGroups([sites[si++ % sites.length]]);
-    // 片側のグループを優先（両側・体幹のまとめは少なめに）
-    const g = rnd(groups.length > 1 && Math.random() < .7 ? groups.slice(0, 1) : groups);
-    const ok = (g ? g.items : []).filter(x => !used.has(x));
-    if (!ok.length) continue;
-    const c = rnd(ok); out.push(c); used.add(c);
-  }
-  return out;
+// 施術日・コメントの数＝週の訪問回数（週1→1つ、週2→2つ、週3以上→3つ。本人 2026-12-19）。ルート表の曜日を先に見る
+function nippoNeed(p, mk){
+  const w = nippoWeek(p);
+  if (w) return Math.min(3, w);
+  const prev = mk && prevNippo(p.id, mk), n = prev ? (prev.days || []).filter(Boolean).length : 0; return n || 3;   // 曜日が分からない人は、前の月と同じ数
 }
+const nippoWeek = p => { const rd = String(p.rDays ?? '').split(',').filter(x => x !== ''); return new Set(rd.length ? rd : (p.visitDays || []).map(String)).size; };
+// 1つの日報に出す行の数（今までの日報で、週の回数より多く入っている物は、そのまま見せる）
+const nippoRows = (p, rec) => Math.min(3, Math.max(nippoNeed(p, rec.month), (rec.days || []).filter(Boolean).length, (rec.comments || []).reduce((a, x, i) => String(x || '').trim() ? i + 1 : a, 0)));
 function recentComments(pid, mk){ return S.nippo.filter(n => n.pid === pid && n.month < mk && n.month >= shiftMonth(mk, -2)).flatMap(n => n.comments || []); }
 
 /* ================= 「今月のご様子」の文章を作る ================= */
@@ -1353,25 +1347,138 @@ function defaultPart(p){
   if (/腰/.test(t)) return 'waist';
   return 'limbs';
 }
-function defaultYosuAnswers(p, change){
-  const body = change <= 0 ? ['down'] : change === 1 ? ['keep'] : [rnd(['stiff','move'])];
-  return { body, part:defaultPart(p), voice:'', mood:'', meal:'', health:'', will:'', close: change >= 2 ? rnd(['keep','up']) : 'keep', event:'', med:'', free:'', v:Math.floor(Math.random()*1000) };
+// はじめは何も選ばない（施術者が選ぶ）。しめくくりだけ「今の状態を維持」
+function defaultYosuAnswers(p){
+  return { body:[], part:defaultPart(p), voice:'', mood:'', meal:'', health:'', will:'', close:'keep', event:'', free:'', v:0 };
 }
+/* ---- 書いたことばを、そのまま貼らずに文章の形へ整える（本人 2026-12-19「そのままではなく文脈に合わせてアレンジ」）。
+   外には送らず、このアプリの中の決まりだけで整える。知らない言い方は「〜そうです」「〜とのことです」にして、意味は変えない。 ---- */
+const YP = {
+  // った で終わる動詞：[ていねいな形, 敬う形]
+  tta:{ '行':['行きました','行かれました'], '帰':['帰りました','帰られました'], '会':['会いました','会われました'], '作':['作りました','作られました'], '歌':['歌いました','歌われました'], '買':['買いました','買われました'],
+    '座':['座りました','座られました'], '乗':['乗りました','乗られました'], '入':['入りました','入られました'], '踊':['踊りました','踊られました'], '通':['通いました','通われました'], '頑張':['頑張りました','頑張られました'],
+    'がんば':['頑張りました','頑張られました'], '笑':['笑いました','笑われました'], '祝':['祝いました','祝われました'], '語':['語りました','語られました'], '戻':['戻りました','戻られました'], '始ま':['始まりました','始まりました'], '終わ':['終わりました','終わりました'],
+    '決ま':['決まりました','決まりました'], '集ま':['集まりました','集まられました'], 'かか':['かかりました','かかられました'], '向か':['向かいました','向かわれました'], '治':['治りました','治られました'], '変わ':['変わりました','変わられました'], '上が':['上がりました','上がりました'], '下が':['下がりました','下がりました'],
+    '助か':['助かりました','助かりました'], '貼':['貼りました','貼られました'], '飾':['飾りました','飾られました'], '習':['習いました','習われました'], '打':['打ちました','打たれました'], 'しま':['しまいました','しまわれました'] },
+  nda:{ '飲':['飲みました','飲まれました'], '読':['読みました','読まれました'], '転':['転びました','転ばれました'], '楽し':['楽しみました','楽しまれました'], '休':['休みました','休まれました'], '遊':['遊びました','遊ばれました'], '喜':['喜びました','喜ばれました'],
+    '選':['選びました','選ばれました'], '進':['進みました','進まれました'], '痛':['痛みました','痛みました'], '死':['亡くなりました','亡くなられました'], '済':['済みました','済みました'], '悩':['悩みました','悩まれました'], '編':['編みました','編まれました'], '摘':['摘みました','摘まれました'], '並':['並びました','並ばれました'], '頼':['頼みました','頼まれました'] },
+  // 1段の動詞などの敬う形（ここにないものは「ました」だけにする）
+  ta:{ '出かけ':'出かけられました', '受け':'受けられました', '始め':'始められました', '迎え':'迎えられました', '続け':'続けられました', '植え':'植えられました', '育て':'育てられました', '出':'出られました', '着':'着られました', '起き':'起きられました', '数え':'数えられました', '覚え':'覚えられました', 'やめ':'やめられました', '調べ':'調べられました' },
+};
+const YP_PERSON = '(?:人|方|さん|様|くん|ちゃん|先生|家族|親戚|友達|友人|仲間|夫婦|夫|妻|息子|娘|孫|兄|弟|姉|妹|母|父|職員|スタッフ)';
+// 「が」の前が人でなければ（痛みが・熱が など）、敬う形にしない
+function ypHonor(s){ const m = [...s.matchAll(/([^、。\s]+?)(?:が|も)(?=[^ら])/g)]; return !m.length || new RegExp(YP_PERSON + '$').test(m[m.length - 1][1]); }
+const ypHumble = s => /(施術|指導|提案|説明|声かけ|声掛け|お声がけ|ほぐ|マッサージ|確認|実施|調整|アドバイス)(を)?(し|行っ)(た|ている|てる|ていた)$/.test(s);   // 施術者がしたこと
+// 呼び方をていねいに（息子→息子さん、家族→ご家族 など）。もうていねいな物はそのまま
+function ypWords(s){
+  return s.replace(/(^|[^ごお])(家族|本人|夫婦)/g, '$1ご$2').replace(/(^|[^おご])(友達|誕生日|花見|風呂|正月|墓参り|祭り)/g, (m, a, b) => /[一-龠々ァ-ヶー]/.test(a) && b === '祭り' ? m : a + 'お' + b)
+    .replace(/(息子|娘|孫)(?=(?:[がとのにはもをや、]|から|たち|ご?夫婦|$))/g, (m, w, i, all) => w === '孫' && all[i - 1] === 'お' ? 'お孫さん' : w === '孫' ? 'お孫さん' : w + 'さん').replace(/おお孫/g, 'お孫').replace(/ごご/g, 'ご')
+    .replace(/(^|[^奥])(妻|嫁)(?=[がとのにはもをや、])/g, '$1奥様').replace(/(^|[^ご丈])(旦那|主人|夫)(?=[がとのにはもをや、])/g, '$1ご主人様').replace(/(ご飯|ごはん)/g, 'お食事');
+}
+// 1つの文を、ていねいな文にする。{ t:文, said:「話してくださいました」で終わっているか }
+function ypOne(raw){
+  let s = String(raw || '').trim().replace(/[。．.!！、\s]+$/, ''); if (!s) return null;
+  if (/^(特に)?(なし|無し|ない|なかった|変わりなし|変わりない|変化なし|何もない)$|^特に(なし|無し|ない|なかった|変わり(は)?(なし|ない))/.test(s)) return { t:'特に変わった出来事はなく、普段どおりに過ごされています', none:1 };
+  s = ypWords(s);
+  const end = (re, to) => re.test(s) ? { t:s.replace(re, to) } : null, hon = ypHonor(s), cut = n => s.slice(0, -n);
+  if (/(です|ます|でした|ました|ません|ませんでした|ください|でしょう)$/.test(s)) return { t:s };
+  if (/(とのこと|そう|よう)$/.test(s)) return { t:s + 'です' };
+  if (ypHumble(s)) return { t:/(ている|てる)$/.test(s) ? s.replace(/て(い)?る$/, 'ております') : /ていた$/.test(s) ? s.replace(/ていた$/, 'ておりました') : s.replace(/した$/, 'しました').replace(/行った$/, '行いました') };
+  if (/(様子を見|見守っ)(ている|てる)$/.test(s)) return { t:s.replace(/て(い)?る$/, 'ております') };
+  // 形容詞・気持ち
+  if (/(楽し|嬉し|うれし|良|よ|美味し|おいし|寂し|さみし|悲し|懐かし|面白し|面白|きれいだ|幸せだ|大変だ)(かった|った)$/.test(s)) return { t:s + 'とお話しくださいました', said:1 };
+  if (/なかった$|[^か]かった$/.test(s) && !/(助|分|預|向|見つ|か)かった$/.test(s)) return { t:s + 'とのことです' };
+  if (/かかった$|向かった$|助かった$/.test(s)){ const k = s.match(/(かか|向か|助か)った$/)[1]; return { t:s.slice(0, -(k.length + 2)) + YP.tta[k][hon ? 1 : 0] }; }
+  if (/だった$/.test(s)) return { t:cut(3) + 'でした' };
+  if (/あった$/.test(s)) return { t:cut(3) + 'ありました' };
+  if (/亡くなった$/.test(s)) return { t:cut(2) + 'られました' };
+  if (/くなってきた$/.test(s)) return { t:cut(1) + 'ました' };
+  if (/くなった$/.test(s)) return { t:cut(2) + 'りました' };
+  if (/なった$/.test(s)) return { t:cut(2) + (hon ? 'られました' : 'りました') };
+  if (/を行った$/.test(s)) return { t:cut(2) + (hon ? 'われました' : 'いました') };
+  let m = s.match(/(.+)った$/);
+  if (m){ const k = Object.keys(YP.tta).sort((a, b) => b.length - a.length).find(k => m[1].endsWith(k)); return k ? { t:m[1].slice(0, -k.length) + YP.tta[k][hon ? 1 : 0] } : { t:s + 'そうです' }; }
+  m = s.match(/(.+)んだ$/);
+  if (m){ const k = Object.keys(YP.nda).sort((a, b) => b.length - a.length).find(k => m[1].endsWith(k)); return k ? { t:m[1].slice(0, -k.length) + YP.nda[k][hon ? 1 : 0] } : { t:s + 'そうです' }; }
+  if (/(て|で)(い)?た$/.test(s) && /[てで]いた$|[ってん]てた$|してた$/.test(s)) return { t:s.replace(/(て|で)い?た$/, hon ? '$1おられました' : '$1いました') };
+  if (/でてた$|でた$/.test(s)) return { t:s.replace(/でた$/, '出ました') };
+  if (/いただいた$/.test(s)) return { t:cut(2) + 'きました' };
+  if (/泳いだ$/.test(s)) return { t:cut(2) + (hon ? 'がれました' : 'ぎました') };
+  if (/いた$/.test(s)) return /(^|[がはも])いた$/.test(s) ? { t:cut(1) + 'ました' } : { t:cut(2) + (hon ? 'かれました' : 'きました') };
+  if (/した$/.test(s)) return { t:cut(2) + (hon ? 'されました' : 'しました') };
+  if (/(来た|きた)$/.test(s)){ if (/(でき|起き|飽き|生き)た$/.test(s)) return { t:cut(1) + 'ました' }; const kana = /きた$/.test(s); return { t:hon ? cut(2) + (kana ? 'こられました' : '来られました') : cut(1) + 'ました' }; }
+  if (/食べた$/.test(s)) return { t:cut(3) + '召し上がりました' };
+  if (/(を|に|で|と)見た$|^見た$/.test(s)) return { t:cut(2) + (hon ? 'ご覧になりました' : '見ました') };
+  if (/[えけげせてでねべめれいきぎしじちにびみり]た$|[見出着寝来得]た$/.test(s)){ const k = hon && Object.keys(YP.ta).sort((a, b) => b.length - a.length).find(k => s.slice(0, -1).endsWith(k)); return { t:k ? s.slice(0, -1 - k.length) + YP.ta[k] : cut(1) + 'ました' }; }
+  // 今のこと
+  if (/(て|で)い?る$/.test(s) && !/(出|捨|育|当|立|建|撫|茹|奏)(て|で)る$|でる$/.test(s.replace(/でいる$/, ''))) return { t:s.replace(/(て|で)い?る$/, hon && !/(れ|でき|られ|歩け|動け|行け|保て|増え|減っ|続い)ている?$/.test(s) ? '$1おられます' : '$1います') };
+  if (/たい$/.test(s)) return { t:s + 'とお話しされています', said:1 };
+  if (/ほしい$|欲しい$/.test(s)) return { t:s + 'とのご希望がありました' };
+  if (/(予定|つもり|見込み)$/.test(s)) return { t:s + 'とのことです' };
+  if (/ある$/.test(s)) return { t:cut(1) + 'ります' };
+  if (/[うくぐすつぬぶむるいだ]$/.test(s) && !/(祝い|見舞い|集い|会い|違い|お手伝い|買い物|習い)$/.test(s)) return { t:s + 'とのことです' };
+  // ことばだけ（名詞）
+  if (/お誕生日$/.test(s)) return { t:s + 'を迎えられました' };
+  if (/元気$/.test(s)) return { t:s + 'に過ごされています' };
+  if (/(手術|治療|検査|健診|健康診断|予防接種|ワクチン|リハビリ)$/.test(s)) return { t:s + 'を受けられました' };
+  if (/(発熱|来客|来訪|面会|訪問|お見舞い|会|祭り|まつり|祭|イベント|行事|記念日|コンサート|催し|結婚式|法事|葬儀|お葬式|お通夜|レクリエーション|レク|変更|連絡|運動会)$/.test(s)) return { t:s + 'がありました' };
+  if (/(お花見|買い物|お買い物|散歩|お散歩|お墓参り|お祝い|カラオケ|体操|お手伝い|引っ越し|引越し|お?食事|会食)$/.test(s)) return { t:s + 'をされました' };
+  if (/(参加|外出|外泊|外食|旅行|帰省|見学|鑑賞|観賞|入院|退院|転倒|骨折|受診|通院|入所|入居|転居|転院|退所|体験|挑戦|卒業|入学|結婚|再開|来院|来所|散策|入浴|回復)$/.test(s) && !/の(結婚|入学|卒業|入院|退院|手術|帰省|転倒)$/.test(s)) return { t:s + 'されました' };
+  return { t:s + 'のお話を聞かせてくださいました', said:1 };
+}
+// 長い文（。や改行で分かれた物）もまとめて整える
+function ypAll(text){
+  const ps = String(text || '').split(/[。\n]+/).map(ypOne).filter(Boolean);
+  return ps.length ? { list:ps.map(x => x.t), said:ps.some(x => x.said), none:ps.length === 1 && !!ps[0].none } : null;
+}
+// 出来事の中身（悪いこと・よくなったこと・楽しいこと）で、つづきの文を変える
+const ypTone = t => /亡くな|葬|通夜/.test(t) ? 'loss' : /退院|回復|治っ|良くなっ|よくなっ|元気にな/.test(t) ? 'back'
+  : /転倒|転ん|転び|骨折|入院|手術|発熱|熱が|熱を|高熱|微熱|風邪|インフル|コロナ|肺炎|痛|体調|食欲が(?:な|落)|眠れ|けが|ケガ|怪我|救急|不調|めまい|しびれ/.test(t) ? 'bad'
+  : /楽し|嬉し|うれし|喜|笑っ|美味し|おいし/.test(t) ? 'good' : '';
 function genYosu(a){
-  let v = a.v || 0;
-  const pick = arr => arr[(v++) % arr.length];
-  const partW = (Y.part.opts[a.part] || Y.part.opts.limbs)[1][0];
-  const out = [];
-  (a.body || []).slice(0, 2).forEach((k, i) => { const o = Y.body.opts[k]; if (!o) return;
-    let s = pick(o[1]).replace(/\{part\}/g, partW); if (i === 0) s = 'この1か月の施術で、' + s; out.push(s); });
-  for (const key of ['voice','mood']) if (a[key] && Y[key].opts[a[key]]) out.push(pick(Y[key].opts[a[key]][1]));
-  if (a.event) out.push(pick([`${a.event}とのことで、楽しそうにお話ししてくださいました。`, `${a.event}そうで、その時のことを嬉しそうに話してくださいます。`]));
-  for (const key of ['meal','health','will']) if (a[key] && Y[key].opts[a[key]]) out.push(pick(Y[key].opts[a[key]][1]));
-  if (a.med) out.push(`お薬については、${a.med}とのことです。`);
-  if (a.free) out.push(a.free.replace(/。?$/, '。'));
-  if (a.close && Y.close.opts[a.close]) out.push(pick(Y.close.opts[a.close][1]));
-  return out.join('');
+  const v = a.v || 0; let n = v;
+  const pick = arr => arr[(n++) % arr.length], opt = k => a[k] && Y[k].opts[a[k]];
+  const partW = (Y.part.opts[a.part] || Y.part.opts.limbs)[1][0], out = [];
+  const ev = ypAll(a.event), fr = ypAll(a.free), tone = ypTone(a.event || ''), frT = a.free || '';
+  let moodUsed = false;
+  // 今月の出来事 → その様子
+  if (ev){
+    const timed = /^(今月|先月|先日|先週|今週|昨日|本日|今年|年末|年始|お正月|\d|[０-９]|[上中下]旬|月[初末])/.test(ev.list[0]);
+    out.push((timed ? '' : pick(['今月は、', '今月は'])) + ev.list.join('。また、') + '。');
+    if (!ev.none){
+      if (tone === 'loss') out.push(pick(['お気持ちに寄り添いながら、施術を続けております。', 'お話をうかがいながら、ゆったりと施術しております。']));
+      else if (tone === 'bad') out.push(a.health === 'tired' ? '' : pick(['お身体の状態を確かめながら、無理のない範囲で施術しております。', 'その後のお身体の様子に気をつけながら施術しております。']));
+      else if (tone === 'back') out.push(pick(['お身体の様子を確かめながら、施術を続けております。', '今のお身体の状態に合わせて施術しております。']));
+      else if (!ev.said || a.mood === 'smile' || a.mood === 'talk'){
+        const how = a.mood === 'smile' ? '笑顔で' : tone === 'good' ? pick(['楽しそうに', '嬉しそうに']) : a.mood === 'calm' ? '穏やかな表情で' : '';
+        if (ev.said && how) out.push(`施術中も${how}過ごされています。`);
+        else if (!ev.said) out.push(a.mood === 'talk' ? pick([`その時のことを${how}たくさんお話ししてくださいました。`, `施術中も、その時のお話で会話が弾みました。`]) : pick([`その時のことを${how}お話ししてくださいました。`, `施術の時に${how}そのお話を聞かせてくださいました。`]));
+        if (how || (a.mood === 'talk' && !ev.said)) moodUsed = a.mood === 'smile' || a.mood === 'talk' || a.mood === 'calm';
+      }
+    }
+  }
+  // そのほか：中身に合う場所に入れる（食事のことは食事の所、体のことは体の所）
+  const frKind = !fr ? '' : /食|ごはん|ご飯|水分/.test(frT) ? 'meal' : /眠|睡眠|体調|熱|風邪|血圧|疲/.test(frT) ? 'health' : /痛|膝|腰|肩|腕|足|脚|歩|立ち|動|むくみ|硬|拘縮|姿勢|施術|関節/.test(frT) ? 'body' : 'etc';
+  const putFree = (k, lead) => { if (fr && frKind === k && !fr.none) out.push(lead + fr.list.join('。') + '。'); };
+  if (frKind === 'etc') putFree('etc', out.length ? 'また、' : '');
+  // 体の変化
+  const body = (a.body || []).filter(k => Y.body.opts[k]).slice(0, 2);
+  body.forEach((k, i) => { const t = pick(Y.body.opts[k][1]).replace(/\{part\}/g, partW);
+    out.push((i ? 'また、' : !ev ? 'この1か月の施術で、' : tone === 'bad' && k !== 'down' ? 'そのような中でも、' : /^お身体|^体調/.test(t) ? '' : pick(['お身体の面では、', '施術では、'])) + t); });
+  putFree('body', body.length ? 'あわせて、' : ev ? 'お身体の面では、' : '');
+  if (opt('voice')) out.push(pick(opt('voice')[1]));
+  if (opt('mood') && !moodUsed) out.push(pick(opt('mood')[1]));
+  if (opt('meal')) out.push(pick(opt('meal')[1]));
+  putFree('meal', opt('meal') ? 'また、' : 'お食事の面では、');
+  if (opt('health')) out.push(tone === 'bad' && a.health === 'stable' ? pick(['現在は体調も落ち着いて過ごされています。', '今は体調も安定しています。']) : tone === 'bad' && a.health === 'sick' ? '現在は落ち着いてきています。' : pick(opt('health')[1]));
+  putFree('health', opt('health') ? 'また、' : '体調の面では、');
+  if (opt('will')) out.push(pick(opt('will')[1]));
+  const core = out.filter(Boolean); if (!core.length) return '';   // 何も入っていないときは、しめくくりだけの文にしない
+  if (opt('close')) core.push(pick(opt('close')[1]));
+  return core.join('').replace(/、、/g, '、');
 }
+// 「今月のご様子」がまだの日報（ケアマネに提出する人）：文章が空、または出来事が入っていない
+const yosuMiss = n => n.caremane && (!String(n.yosu || '').trim() || !!(n.ans && !n.ans.old && !String(n.ans.event || '').trim()));
 
 /* ================= 医師向け報告書「患者の状態・経過」の文章を作る ================= */
 const ROM_PARTS = { '肩':['屈曲','外旋','外転'], '肘':['屈曲','伸展'], '手首':['屈曲','伸展'], '股関節':['屈曲','外転','内旋'], '膝':['屈曲','伸展'], '足首':['屈曲','伸展'] };
@@ -1678,10 +1785,11 @@ function viewPay(){
 }
 // 事務所：施術者の請求書に書く内容（一度入れれば毎月使う。施術者は見るだけ）
 function payInfoForm(th){
-  const info = payInfo(th), inp = (k, label, ph) => `<label>${label}</label><input type="text" data-pinfo="${k}" value="${esc(info[k] || '')}" placeholder="${ph}">`;
+  const two = payHalf(th), form = n => { const info = payInfo(th, n), inp = (k, label, ph) => `<label>${label}</label><input type="text" data-pinfo="${k}" data-pi="${n}" value="${esc(info[k] || '')}" placeholder="${ph}">`;
+    return `${two ? `<div style="margin-top:8px"><b>${n}人目</b>（請求額は半分ずつ・1人1枚）</div>` : ''}<div class="form" style="margin-top:6px">${inp('zip', '郵便番号', '例）000-0000')}${inp('addr', '住所', '例）埼玉県○○市○○1-2-3')}${inp('yago', '屋号', 'なければ空のまま')}${inp('name', 'お名前', '例）セリオ　太郎')}${inp('bank', '振込先', '例）○○銀行　○○支店　普通　0000000　セリオタロウ')}</div>`; };
   return `<div class="card" style="margin-top:10px"><div class="toolbar" style="margin:0"><b>${esc(th)}さんの請求書に書く内容</b><span class="hint">一度入れれば毎月使います。施術者のアプリでは見るだけです。</span><span class="spacer"></span>
       <button class="small" data-act="pInfoXlsx" title="今までの「請求書 R8.○.xlsx」から、全員の郵便番号・住所・お名前・振込先を読み込みます">請求書のExcelから読み込む（全員分）</button></div>
-    <div class="form" style="margin-top:6px">${inp('zip', '郵便番号', '例）000-0000')}${inp('addr', '住所', '例）埼玉県○○市○○1-2-3')}${inp('yago', '屋号', 'なければ空のまま')}${inp('name', 'お名前', '例）セリオ　太郎')}${inp('bank', '振込先', '例）○○銀行　○○支店　普通　0000000　セリオタロウ')}</div></div>`;
+    ${form(1)}${two ? form(2) : ''}</div>`;
 }
 function payInfoImport(){
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx';
@@ -1746,7 +1854,11 @@ const payReq = (mk, th = STAFF) => S.payreq.find(x => x.id === 'pq:' + th + ':' 
 // 施術者が今出す請求書の月：その月の施術分を、その月の末までに出す（日付は翌月1日・翌月20日の振込。本人の説明 2026-12-15）。
 // 月が変わってすぐ（5日まで）で、前の月をまだ出していなければ、前の月
 const payStaffMonth = () => { const d = new Date(), cur = monthKey(d), prev = shiftMonth(cur, -1), q = payReq(prev); return d.getDate() <= 5 && !(q && q.sub) ? prev : cur; };
-const payInfo = th => S.payreq.find(x => x.id === 'pi:' + th) || {};
+const piId = (th, k) => 'pi:' + th + (k === 2 ? ':2' : '');
+const payInfo = (th, k) => S.payreq.find(x => x.id === piId(th, k)) || {};
+// 請求書に書く内容の一覧：等分（payHalf）の人は2人分（2人目は 'pi:名字:2'）。どちらも th は同じなので、施術者には本人の分として届く
+const payInfos = (th, half) => (half ?? payHalf(th)) ? [payInfo(th), payInfo(th, 2)] : [payInfo(th)];
+const invoicesHTML = (th, mk, amount, half) => payInfos(th, half).map(info => invoiceHTML(th, mk, amount, info, half)).join('');
 const reqAmt = (pay, half) => Math.floor(half ? pay / 2 : pay);   // 請求額（円未満は切り捨て。新井さんは兄弟で等分するので半分）
 const payChk = (mk, th) => S.payAdj['chk|' + mk + '|' + th] || '';
 function withPayStaff(fn){   // 施術者用：事務所から届いた物（payMine）で、事務所と同じ計算の関数を動かす
@@ -1792,8 +1904,8 @@ function viewPayStaff(){
     <div class="card" style="font-size:17px">${m}月分の請求額　<b style="font-size:26px">${yen(amt)}</b> 円${M.half ? `<span class="hint">（歩合額 ${yen(c.pay)}円の半分）</span>` : ''}
       <span class="hint">　施術 ${c.n} 回・歩合率 ${pct(c.rate)}</span></div>
     <div class="pay-staff">
-      <div><h3>請求書</h3><div class="inv-wrap">${invoiceHTML(STAFF, mk, amt, info, M.half)}</div></div>
-      <div><h3>請求書に書く内容</h3><div class="card"><table class="list" style="font-size:16px"><tbody>${row('郵便番号', info.zip)}${row('住所', info.addr)}${info.yago ? row('屋号', info.yago) : ''}${row('お名前', info.name)}${row('振込先', info.bank)}</tbody></table>
+      <div><h3>請求書${M.half ? '（2枚・同じ金額）' : ''}</h3>${payInfos(STAFF, M.half).map(i => `<div class="inv-wrap" style="margin-bottom:10px">${invoiceHTML(STAFF, mk, amt, i, M.half)}</div>`).join('')}</div>
+      <div><h3>請求書に書く内容</h3>${payInfos(STAFF, M.half).map((info, i, a) => `<div class="card">${a.length > 1 ? `<b>${i + 1}人目</b>` : ''}<table class="list" style="font-size:16px"><tbody>${row('郵便番号', info.zip)}${row('住所', info.addr)}${info.yago ? row('屋号', info.yago) : ''}${row('お名前', info.name)}${row('振込先', info.bank)}</tbody></table>${i < a.length - 1 ? '</div>' : ''}`).join('')}
         <div class="hint">事務所で入れています。ちがう所があれば、事務所に伝えてください。</div></div>
         <h3>そのほかの行</h3><div class="card"><div class="hint">休みの人分・自費・マッサージのみの日など、〇×表から計算できない分です。売上(100%)の金額を入れます（引くときはマイナス）。</div>
         <table class="list"><tbody>${adj || '<tr><td class="hint">ありません</td></tr>'}</tbody></table><button class="small" data-act="qAdd">＋ 行を足す</button></div></div></div>
@@ -2353,7 +2465,8 @@ function viewHome(){
     <div style="margin-top:18px">${submitCard()}</div></div>`;   // 提出のボタンは一番下（本人 2026-12-18）
 }
 const nCom = n => n ? (n.comments || []).filter(x => String(x || '').trim()).length : 0;
-const comTag = n => !n ? '' : nCom(n) ? `<span class="tag ok">💬 コメントあり（${nCom(n)}）</span>` : '<span class="tag warn">💬 コメントなし</span>';
+const nComLeft = n => n ? Math.max(0, (n.days || []).filter(Boolean).length - nCom(n)) : 0;
+const comTag = n => !n ? '' : nCom(n) && nComLeft(n) ? `<span class="tag warn">💬 コメント あと${nComLeft(n)}つ</span>` : nCom(n) ? `<span class="tag ok">💬 コメントあり（${nCom(n)}）</span>` : '<span class="tag warn">💬 コメントなし</span>';
 function viewNippoSimple(){
   ui.fT = ''; ui.fCm = '';
   const mk = ui.month, list = nippoTargets(), left = list.filter(p => !nippoOf(p.id, mk));
@@ -2435,7 +2548,7 @@ function nippoTargets(){
 function nippoStatus(p, mk){
   const n = nippoOf(p.id, mk);
   if (!n) return { n, html:'<span class="tag">未作成</span>' };
-  if (n.caremane && !String(n.yosu || '').trim()) return { n, html:'<span class="tag warn">様子が未入力</span>' };
+  if (yosuMiss(n)) return { n, html:'<span class="tag warn">様子が未入力</span>' };
   if (n.auto) return { n, html:'<span class="tag warn">おまかせ（要確認）</span>' };
   return { n, html:'<span class="tag ok">作成済み</span>' };
 }
@@ -2447,7 +2560,7 @@ function viewNippo(){
     const st = nippoStatus(p, mk), n = st.n, cm = n ? n.caremane : p.caremane;
     return `<tr><td><b class="pname" data-act="pView" data-v="${p.id}">${esc(p.name)}</b></td><td>${esc(p.facility)}</td><td>${esc(sp(p.therapist))}${doerDiff(p) ? `<div class="hint">施術 ${esc(sp(p.doer))}</div>` : ''}</td>
       <td>${cm ? '<span class="tag cm">ケアマネ提出</span>' : '<span class="hint">提出なし</span>'}</td>
-      <td>${st.html}</td><td>${n ? (nCom(n) ? `<span class="hint">あり（${nCom(n)}）</span>` : '<span class="tag warn">なし</span>') : ''}</td><td class="hint">${n ? n.days.filter(Boolean).map(d => +mk.slice(5) + '/' + d).join('　') : (p.visitDays.length ? '訪問：' + p.visitDays.map(d => WEEK[d]).join('') : '<span style="color:var(--warn)">訪問曜日 未設定</span>')}</td>
+      <td>${st.html}</td><td>${n ? (nCom(n) && nComLeft(n) ? `<span class="tag warn">あと${nComLeft(n)}つ</span>` : nCom(n) ? `<span class="hint">あり（${nCom(n)}）</span>` : '<span class="tag warn">なし</span>') : ''}</td><td class="hint">${n ? n.days.filter(Boolean).map(d => +mk.slice(5) + '/' + d).join('　') : (p.visitDays.length ? '訪問：' + p.visitDays.map(d => WEEK[d]).join('') : '<span style="color:var(--warn)">訪問曜日 未設定</span>')}</td>
       <td class="act">${n ? `<button class="small" data-act="nWiz" data-v="${p.id}">直す</button> <button class="small" data-act="nPrint" data-v="${p.id}">印刷</button>` : `<button class="small primary" data-act="nWiz" data-v="${p.id}">作る</button>`}</td></tr>`;
   }).join('');
   return `<div class="toolbar">${monthNav('month')}<span class="spacer"></span>${filterBar()}
@@ -3665,9 +3778,13 @@ function openPatient(id){
 
 /* ---------- 質問形式の作成画面（共通） ---------- */
 let W = null;   // 作成中の書類 { kind, p, rec, ans, queue }
+const WIZ_SC = ['.dlg-b', '.wiz-q', '.wiz-prev'];
 function wizShell(title, qHTML, footer){
+  const key = W.kind + ':' + W.rec.id, at = dlg.open && W.drawn === key ? [dlg.scrollTop, ...WIZ_SC.map(s => (dlg.querySelector(s) || {}).scrollTop || 0)] : null;
   openDialog(title, `<div class="wiz"><div class="wiz-q">${qHTML}</div><div class="wiz-prev"><div class="prev-scale" id="prevBox"></div></div></div>`, footer);
-  sizePreview();
+  sizePreview(); W.drawn = key;
+  if (at){ dlg.scrollTop = at[0]; WIZ_SC.forEach((s, i) => { const e = dlg.querySelector(s); if (e) e.scrollTop = at[i + 1]; }); }
+  else { dlg.scrollTop = 0; }
 }
 function sizePreview(){
   const box = $('#prevBox'); if (!box) return;
@@ -3699,79 +3816,75 @@ function newNippo(p, mk){
   const prev = prevNippo(p.id, mk), change = prev ? prev.change : 2;
   const caremane = p.caremane;
   const rec = {
-    id:'n:' + p.id + ':' + mk, pid:p.id, month:mk, days:suggestDays(p, mk), comments:pickComments(p, 3, recentComments(p.id, mk)),
+    id:'n:' + p.id + ':' + mk, pid:p.id, month:mk, days:suggestDays(p, mk, nippoNeed(p, mk)), comments:[],   // コメントは施術者が自分で選ぶ（本人 2026-12-19）
     other:'症状変化なし', plan:0, change, next:0, caremane, yosu:'', ans:null,
     snap:{ facility:p.facility, therapist:p.therapist, disease:p.disease, findings:clone(p.findings), sitesLabel:p.sitesLabel || sitesLabel(p.sites), sites:p.sites.slice(), goal:p.goal, policy:p.policy },
   };
-  if (caremane){ rec.ans = defaultYosuAnswers(p, change); rec.yosu = genYosu(rec.ans); }
+  if (caremane) rec.ans = defaultYosuAnswers(p);
   return rec;
 }
 function openNippo(pid, queue){
   const p = P.get(pid), mk = ui.month, existing = nippoOf(pid, mk);
   const rec = existing ? clone(existing) : newNippo(p, mk);
-  if (rec.caremane && !rec.ans) rec.ans = { ...defaultYosuAnswers(p, rec.change), body:[], close:'' };
+  if (rec.caremane && !rec.ans) rec.ans = { ...defaultYosuAnswers(p), close:'', ...(String(rec.yosu || '').trim() ? { old:1 } : {}) };   // old＝今までの文章がある日報（出来事がなくてもよい）
   W = { kind:'nippo', p, rec, queue:queue || [], isNew:!existing };
   drawNippoWiz();
 }
 function yosuQuestions(a){
-  const row = key => `<div class="q-sub">${Y[key].label}</div>${chipRow(key, Object.entries(Y[key].opts).map(([k, o]) => [k, o[0]]), a[key], Y[key].multi)}`;
-  return `${row('body')}${row('part')}${row('voice')}${row('mood')}${row('meal')}${row('health')}${row('will')}
-    <div class="q-sub">今月の出来事（あれば）</div><input type="text" data-ans="event" value="${esc(a.event)}" placeholder="例）施設のイベントを見に行った" style="width:100%">
-    <div class="q-sub">お薬のこと（あれば）</div><input type="text" data-ans="med" value="${esc(a.med)}" placeholder="例）変わりない／新しく痛み止めが出た" style="width:100%">
-    <div class="q-sub">そのほか書きたいこと（あれば・そのまま文に入ります）</div><input type="text" data-ans="free" value="${esc(a.free)}" style="width:100%">
+  const row = key => `<div class="q-sub">${Y[key].label}<span class="hint">（任意）</span></div>${chipRow(key, Object.entries(Y[key].opts).map(([k, o]) => [k, o[0]]), a[key], Y[key].multi)}`;
+  return `<div class="q-sub"><b>今月の出来事</b> ${a.old ? '<span class="hint">（任意）</span>' : '<span class="tag ng">必須</span>'}</div><input type="text" data-ans="event" value="${esc(a.event)}" placeholder="例）施設のイベントを見に行った／息子が面会に来た／風邪をひいた" style="width:100%">
+    <div class="hint">短いことばで大丈夫です。文章の形に整えて入れます。なければ「特になし」と書いてください。</div>
+    ${row('body')}${row('part')}${row('voice')}${row('mood')}${row('meal')}${row('health')}${row('will')}
+    <div class="q-sub">そのほか書きたいこと<span class="hint">（任意・前後に合わせて文章に整えます）</span></div><input type="text" data-ans="free" value="${esc(a.free)}" placeholder="例）夜よく眠れている／膝のサポーターを使い始めた" style="width:100%">
     ${row('close')}`;
 }
 function drawNippoWiz(){
-  const scEl = dlg.open && W.drawn === W.rec.id ? dlg.querySelector('.wiz-q') : null, sc = scEl ? scEl.scrollTop : 0;   // 同じ人を描き直すときは、見ていた場所のまま
-  const { p, rec } = W, mk = rec.month, m = +mk.slice(5), cand = new Set(candidateDays(p, mk));
+  const { p, rec } = W, rows = W.rows ||= nippoRows(p, rec), mk = rec.month, m = +mk.slice(5), cand = new Set(candidateDays(p, mk));
   const first = wdOf(mk, 1);
   let cal = WEEK.map(w => `<div>${w}</div>`).join('') + '<div></div>'.repeat(first);
   for (let d = 1; d <= daysIn(mk); d++) cal += `<button type="button" class="${rec.days.includes(d) ? 'on' : cand.has(d) ? 'cand' : ''} ${wdOf(mk, d) === 6 ? 'sun' : ''}" data-day="${d}">${d}</button>`;
-  const allComments = S.commentList.map(g => `<optgroup label="${esc(g.group)}">${g.items.map(c => `<option>${esc(c)}</option>`).join('')}</optgroup>`).join('');
-  void allComments;
   const crow = i => `<div class="crow"><b>${i+1}</b><span>${rec.days[i] ? m + '/' + rec.days[i] : '—'}</span>
-    <button type="button" class="cpick ${W.pick === i ? 'on' : ''}" data-cpick="${i}" title="押すと、部位ごとの一覧から選べます">${rec.comments[i] ? esc(rec.comments[i]) : '<span class="hint">（押して選ぶ）</span>'}<span class="cp-arrow">▾ 選ぶ</span></button><button type="button" class="small" data-reroll="${i}" title="別のコメントにする">🎲</button></div>${W.pick === i ? commentPicker(i) : ''}`;
+    <button type="button" class="cpick ${W.pick === i ? 'on' : ''}" data-cpick="${i}" title="押すと、部位ごとの一覧から選べます">${rec.comments[i] ? esc(rec.comments[i]) : '<span class="hint">（押して選ぶ）</span>'}<span class="cp-arrow">▾ 選ぶ</span></button></div>${W.pick === i ? commentPicker(i) : ''}`;
   const pos = W.queue.length ? `（あと${W.queue.length}名）` : '';
   const q = `
   <div class="q"><div class="q-t" style="justify-content:space-between"><span><span style="font-size:17px">${esc(p.name)} 様</span>　<span class="hint">${esc(p.facility)}・${monthLabel(mk)}分 ${pos}</span></span>
     <label class="hint"><input type="checkbox" id="w_cm" ${rec.caremane ? 'checked' : ''}> ケアマネに提出する</label></div>
-    ${W.isNew ? '<div class="hint">前の月の内容を引き継ぎ、施術日とコメントを自動で選びました。違うところだけ直してください。</div>' : ''}</div>
-  <div class="q"><div class="q-t"><span class="n">1</span>施術日（3日）を選んでください <button type="button" class="small" id="w_reday">🎲 選び直す</button></div>
+    ${W.isNew ? '<div class="hint">前の月の内容を引き継ぎ、施術日を自動で選びました。コメントは自分で選んでください。</div>' : ''}</div>
+  <div class="q"><div class="q-t"><span class="n">1</span>施術日（${rows}日）を選んでください <button type="button" class="small" id="w_reday">🎲 選び直す</button></div>
     <div class="cal">${cal}</div><div class="hint" style="margin-top:4px">${maruDays(p.id, mk).length ? `青い枠＝〇×表で〇を付けた日（${maruDays(p.id, mk).length}日）` : `青い枠＝訪問曜日（${p.visitDays.length ? p.visitDays.map(d => WEEK[d]).join('・') : '未設定のため月〜土'}）`}。クリックで選ぶ／外す。${maruDays(p.id, mk).length && rec.days.some(d => d && !cand.has(d)) ? '<br><span style="color:var(--warn)">⚠ 〇×表で〇が付いていない日が選ばれています</span>' : ''}</div></div>
-  <div class="q"><div class="q-t"><span class="n">2</span>施術経過所見（コメント一覧から自動で選んでいます） <button type="button" class="small" id="w_recom">🎲 全部選び直す</button></div>
-    ${[0,1,2].map(crow).join('')}<div class="hint">上記以外：<input type="text" id="w_other" value="${esc(rec.other)}" style="width:200px"></div></div>
+  <div class="q"><div class="q-t"><span class="n">2</span>施術経過所見　コメントを${rows}つ選んでください</div>
+    ${[0,1,2].slice(0, rows).map(crow).join('')}<div class="hint">${(n => rows > nippoNeed(p, mk) ? '' : n ? `週${n}回の訪問なので${Math.min(3, n)}つです。` : '訪問曜日が入っていないので、前の月と同じ数です。')(nippoWeek(p))}部位を押すと一覧が出ます。</div><div class="hint">上記以外：<input type="text" id="w_other" value="${esc(rec.other)}" style="width:200px"></div></div>
   <div class="q"><div class="q-t"><span class="n">3</span>今月の施術は計画通りでしたか？</div>${chipRow('plan', PLAN.map((t, i) => [String(i), t]), String(rec.plan))}</div>
   <div class="q"><div class="q-t"><span class="n">4</span>前の月からの改善や変化は？</div>${chipRow('change', CHANGE.map((t, i) => [String(i), t]), String(rec.change))}</div>
   <div class="q"><div class="q-t"><span class="n">5</span>来月の施術方針は？</div>${chipRow('next', NEXT.map((t, i) => [String(i), t]), String(rec.next))}</div>
-  ${rec.caremane ? `<div class="q"><div class="q-t"><span class="n">6</span>今月のご様子（当てはまるものを選ぶと文章ができます）</div>
+  ${rec.caremane ? `<div class="q"><div class="q-t"><span class="n">6</span>今月のご様子（出来事を入れると文章ができます）</div>
     ${yosuQuestions(rec.ans)}
     <div class="q-sub" style="display:flex;align-items:center;gap:8px">できた文章（直接直してもOK） <button type="button" class="small" id="w_regen">🎲 別の言い方</button></div>
-    <div class="gen"><textarea id="w_yosu" rows="5">${esc(rec.yosu)}</textarea></div>
+    <div class="gen"><textarea id="w_yosu" rows="5" placeholder="上の「今月の出来事」を入れると、ここに文章ができます">${esc(rec.yosu)}</textarea></div>
     ${S.yosuExamples.length ? `<details class="fixed" style="margin-top:6px"><summary>文例を見る</summary>${S.yosuExamples.map(e => `<div class="hint" style="margin-top:4px"><b>${esc(e.title)}</b>：${esc(e.text)}</div>`).join('')}</details>` : ''}</div>` : ''}
   <div class="q"><details class="fixed"><summary>毎月同じ部分（施設・傷病名・目標・施術方針・初検時の症状など）を直す</summary>
     <div class="hint" style="margin:6px 0">「患者」画面で直すと、来月以降の書類にも反映されます。</div><button type="button" id="w_editP">${esc(p.name)} さんの情報を開く</button></details></div>`;
   const footer = `${W.isNew ? '' : '<button class="danger" id="w_del">この月の日報を削除</button>'}<span class="spacer"></span><button data-close>キャンセル</button>
     <button id="w_savePrint">保存して印刷</button>${W.queue.length ? '<button class="primary" id="w_saveNext">保存して次の人へ ▶</button>' : '<button class="primary" id="w_save">保存</button>'}`;
   wizShell(`個人日報の作成`, q, footer);
-  if (sc && dlg.querySelector('.wiz-q')) dlg.querySelector('.wiz-q').scrollTop = sc;
-  W.drawn = rec.id;
   bindNippoWiz(); refreshPreview();
 }
 // 施術経過所見のコメントを選ぶ：上肢・下肢・体幹で分けて、部位（右上肢など）を押すとその一覧が出る。ことばでも探せる
 const CG_AREAS = [['上肢', ['右上肢','左上肢','両上肢']], ['下肢', ['右下肢','左下肢','両下肢']], ['体幹・腰', ['体幹','右腰部','左腰部','両腰部']]];
 function commentPicker(i){
   const groups = S.commentList.map(g => g.group), cur0 = W.rec.comments[i];
-  const cur = W.pickG && groups.includes(W.pickG) ? W.pickG : ((S.commentList.find(g => g.items.includes(cur0)) || S.commentList[0] || {}).group);
+  const cur = W.pickG && groups.includes(W.pickG) ? W.pickG : ((S.commentList.find(g => cur0 && g.items.includes(cur0)) || commentGroups(W.p.sites)[0] || {}).group);
   W.pickG = cur;
   const q = (W.pickQ || '').trim(), known = new Set(CG_AREAS.flatMap(a => a[1]));
   const areas = [...CG_AREAS.map(([lb, gs]) => [lb, gs.filter(g => groups.includes(g))]), ['そのほか', groups.filter(g => !known.has(g))]].filter(a => a[1].length);
+  const past = new Set(recentComments(W.p.id, W.rec.month)), here = new Set(W.rec.comments.filter((x, j) => x && j !== i));   // 前の2か月・ほかの行で使った物に印
   const items = q ? S.commentList.flatMap(g => g.items.filter(x => x.includes(q)).map(x => [g.group, x]))
     : ((S.commentList.find(g => g.group === cur) || {}).items || []).map(x => [cur, x]);
   if (!S.commentList.length) return '<div class="cpicker"><div class="hint">コメント一覧がまだ届いていません。事務所とつながると出ます。下の「自分で書く」で入れることもできます。</div>' + cpOther() + '</div>';
   return `<div class="cpicker">
     <div class="cp-search">🔍 <input type="text" id="cpQ" value="${esc(W.pickQ || '')}" placeholder="ことばで探す（例：膝、肩、腰、拘縮）"> <button type="button" class="small" data-cpclose>閉じる</button></div>
     ${q ? `<div class="hint" style="margin-top:6px">「${esc(q)}」をふくむコメント</div>` : areas.map(([lb, gs]) => `<div class="cp-area"><span>${lb}</span>${gs.map(g => `<button type="button" class="chip ${g === cur ? 'on' : ''}" data-cpg="${esc(g)}">${esc(g)}</button>`).join('')}</div>`).join('')}
-    <div class="cp-items">${items.map(([g, x]) => `<button type="button" class="${x === cur0 ? 'on' : ''}" data-cpv="${esc(x)}">${esc(x)}${q ? `<small>${esc(g)}</small>` : ''}</button>`).join('') || '<div class="hint">見つかりません</div>'}</div>
+    <div class="cp-items">${items.map(([g, x]) => `<button type="button" class="${x === cur0 ? 'on' : ''}" data-cpv="${esc(x)}">${esc(x)}${q ? `<small>${esc(g)}</small>` : ''}${here.has(x) ? '<small>（ほかの行で選んでいます）</small>' : past.has(x) ? '<small>（最近2か月で使用）</small>' : ''}</button>`).join('') || '<div class="hint">見つかりません</div>'}</div>
     ${cpOther()}</div>`;
 }
 const cpOther = () => '<div class="cp-other">一覧にないとき：<input type="text" id="cpFree" placeholder="自分で書く"> <button type="button" class="small" data-cpfree>これにする</button></div>';
@@ -3782,24 +3895,20 @@ function bindNippoWiz(){
   dlg.querySelectorAll('[data-cpv]').forEach(b => b.onclick = () => { rec.comments[W.pick] = b.dataset.cpv; W.pick = null; drawNippoWiz(); });
   dlg.querySelectorAll('[data-cpclose]').forEach(b => b.onclick = () => { W.pick = null; drawNippoWiz(); });
   dlg.querySelectorAll('[data-cpfree]').forEach(b => b.onclick = () => { const v = $('#cpFree').value.trim(); if (!v) return $('#cpFree').focus(); rec.comments[W.pick] = v; W.pick = null; drawNippoWiz(); });
-  if ($('#cpQ')) $('#cpQ').oninput = e => { W.pickQ = e.target.value; const pos = e.target.selectionStart; drawNippoWiz(); const q = $('#cpQ'); if (q){ q.focus(); q.setSelectionRange(pos, pos); } };
+  if ($('#cpQ')){ const go = e => { if (e.isComposing) return; W.pickQ = e.target.value; const pos = e.target.selectionStart; drawNippoWiz(); const q = $('#cpQ'); if (q){ q.focus({ preventScroll:true }); q.setSelectionRange(pos, pos); } };   // 日本語の変換中は描き直さない
+    $('#cpQ').oninput = go; $('#cpQ').addEventListener('compositionend', e => go({ target:e.target })); }
   const regenYosu = () => { if (!rec.caremane) return; rec.yosu = genYosu(rec.ans); const t = $('#w_yosu'); if (t) t.value = rec.yosu; };
   dlg.querySelectorAll('.cal button').forEach(b => b.onclick = () => {
     const d = +b.dataset.day, i = rec.days.indexOf(d);
-    if (i >= 0) rec.days.splice(i, 1); else { if (rec.days.length >= 3) return toast('3日まで選べます。先にどれかを外してください'); rec.days.push(d); }
+    if (i >= 0) rec.days.splice(i, 1); else { if (rec.days.length >= W.rows) return toast(`${W.rows}日まで選べます。先にどれかを外してください`); rec.days.push(d); }
     rec.days.sort((a, b) => a - b); drawNippoWiz();
   });
-  $('#w_reday').onclick = () => { rec.days = suggestDays(p, mk); drawNippoWiz(); };
-  $('#w_recom').onclick = () => { rec.comments = pickComments(p, 3, [...recentComments(p.id, mk), ...rec.comments]); drawNippoWiz(); };
-  dlg.querySelectorAll('[data-reroll]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.reroll, keep = rec.comments.filter((_, j) => j !== i);
-    const c = pickComments(p, 1, [...recentComments(p.id, mk), ...rec.comments]); rec.comments[i] = c[0] || rec.comments[i]; void keep; W.pick = null; drawNippoWiz();
-  });
+  $('#w_reday').onclick = () => { rec.days = suggestDays(p, mk, W.rows); drawNippoWiz(); };
   dlg.querySelectorAll('[data-com]').forEach(s => s.onchange = () => { rec.comments[+s.dataset.com] = s.value; refreshPreview(); });
   $('#w_other').oninput = e => { rec.other = e.target.value; refreshPreview(); };
-  $('#w_cm').onchange = e => { rec.caremane = e.target.checked; if (rec.caremane && !rec.ans){ rec.ans = defaultYosuAnswers(p, rec.change); rec.yosu = genYosu(rec.ans); } drawNippoWiz(); };
+  $('#w_cm').onchange = e => { rec.caremane = e.target.checked; if (rec.caremane && !rec.ans) rec.ans = defaultYosuAnswers(p); drawNippoWiz(); };
   bindChips((g, v) => {
-    if (['plan','change','next'].includes(g)){ rec[g] = v === '' ? rec[g] : +v; if (g !== 'change') return refreshPreview(); if (rec.caremane && !rec.ans.touched){ rec.ans = { ...defaultYosuAnswers(p, rec.change), v:rec.ans.v }; regenYosu(); drawNippoWiz(); return; } return refreshPreview(); }
+    if (['plan','change','next'].includes(g)){ rec[g] = v === '' ? rec[g] : +v; return refreshPreview(); }
     rec.ans[g] = v; rec.ans.touched = 1; regenYosu(); refreshPreview();
   });
   dlg.querySelectorAll('[data-ans]').forEach(i => i.oninput = () => { rec.ans[i.dataset.ans] = i.value.trim(); rec.ans.touched = 1; regenYosu(); refreshPreview(); });
@@ -3808,7 +3917,9 @@ function bindNippoWiz(){
   $('#w_editP').onclick = () => { const q = W.queue; saveNippo(true); openPatient(p.id); void q; };
   if ($('#w_del')) $('#w_del').onclick = () => { if (!confirm(`${p.name} さんの${monthLabel(mk)}の日報を削除しますか？`)) return; commit(() => { S.nippo = S.nippo.filter(n => n.id !== rec.id); }, '削除しました'); dlg.close(); };
   const save = () => {
-    if (rec.days.length < 3 && !confirm(`施術日が${rec.days.length}日しか選ばれていません。このまま保存しますか？`)) return false;
+    if (rec.caremane && !rec.ans.old && !String(rec.ans.event || '').trim()){ alert('「今月の出来事」を入れてください。\n（なければ「特になし」と書いてください）'); const e = dlg.querySelector('[data-ans="event"]'); if (e){ e.scrollIntoView({ block:'center' }); e.focus({ preventScroll:true }); } return false; }
+    const nc = rec.comments.slice(0, W.rows).filter(x => String(x || '').trim()).length, miss = [rec.days.length < W.rows ? `施術日が${rec.days.length}日（${W.rows}日中）` : '', nc < W.rows ? `コメントが${nc}つ（${W.rows}つ中）` : ''].filter(Boolean);
+    if (miss.length && !confirm(`${miss.join('、')}しか選ばれていません。このまま保存しますか？`)) return false;
     saveNippo(); return true;
   };
   if ($('#w_save')) $('#w_save').onclick = () => { if (save()) dlg.close(); };
@@ -4855,7 +4966,7 @@ const ACT = {
   payEditOn: () => { ui.tab = 'pay'; ui.payEdit = true; render(); },
   payEditOff: () => { ui.payEdit = false; if (HUB && HUB.go) HUB.go('pay'); else render(); },
   qSend: () => { const mk = ui.pmonth, m = +mk.slice(5), c = withPayStaff(() => payCalc(STAFF, mk)), amt = reqAmt(c.pay, S.payMine.half), info = payInfo(STAFF);
-    if ((!info.name || !info.bank) && !confirm('請求書の「お名前」「振込先」が、まだ事務所で入っていません。このまま提出しますか？')) return;
+    if (payInfos(STAFF, S.payMine.half).some(i => !i.name || !i.bank) && !confirm('請求書の「お名前」「振込先」が、まだ事務所で入っていません。このまま提出しますか？')) return;
     if (!confirm(`${m}月分の委託費 ${yen(amt)}円を、事務所に請求（提出）しますか？`)) return;
     payReqSet(mk, { sub:{ at:todayStr(), amount:amt, pay:c.pay, sales:c.sales, n:c.n, rate:c.rate,
       lines:c.all.map(r => ({ name:r.p.name, n:r.n, v:r.v, unit:r.unit, rate:r.rate, pay:r.pay })), extra:c.extra.map(x => ({ t:x.t, a:x.a })), adj:c.adj.map(x => ({ t:x.t, a:+x.a || 0 })) } }, `${m}月分の委託費を事務所に請求しました`); },
@@ -4867,9 +4978,9 @@ const ACT = {
   pStar: v => { const p = P.get(v); if (!p) return; const now = payStar(p), auto = !payIsSei(p);
     commit(() => { const a = { ...S.payAdj }; if (!now === auto) delete a['star|' + v]; else a['star|' + v] = now ? 0 : 1; S.payAdj = a; }, now ? '★を外しました（明細書発行料の対象外）' : '★を付けました（明細書発行料の対象）'); },
   pInfoXlsx: () => payInfoImport(),
-  qPrint: () => { const mk = ui.pmonth, c = withPayStaff(() => payCalc(STAFF, mk)); doPrint(invoiceHTML(STAFF, mk, reqAmt(c.pay, S.payMine.half), payInfo(STAFF), S.payMine.half)); },
+  qPrint: () => { const mk = ui.pmonth, c = withPayStaff(() => payCalc(STAFF, mk)); doPrint(invoicesHTML(STAFF, mk, reqAmt(c.pay, S.payMine.half), S.payMine.half)); },
   pChk: th => commit(() => { const k = 'chk|' + ui.pmonth + '|' + th, a = { ...S.payAdj }; if (a[k]) delete a[k]; else a[k] = todayStr(); S.payAdj = a; }, '保存しました'),
-  pInv: th => { const q = payReq(ui.pmonth, th); if (!q || !q.sub) return; doPrint(invoiceHTML(th, ui.pmonth, q.sub.amount, payInfo(th), payHalf(th))); },
+  pInv: th => { const q = payReq(ui.pmonth, th); if (!q || !q.sub) return; doPrint(invoicesHTML(th, ui.pmonth, q.sub.amount, payHalf(th))); },
   jcRouteOk: () => { const mk = ui.jm, h = jcHead(mk, STAFF), m = +mk.slice(5);
     if (h.route){ if (confirm(`「${m}月のルート表は 変更なし」を取り消しますか？`)) jcSetHead(mk, STAFF, { route:'' }, '取り消しました'); return; }
     if (confirm(`ルート表を見て、${m}月は変更なしでしたか？\n（事務所に「変更なし」と伝わります）`)) jcSetHead(mk, STAFF, { route:todayStr() }, '「変更なし」と伝えました'); },
@@ -4914,7 +5025,7 @@ const ACT = {
   nPrint: v => doPrint(nippoHTML(nippoOf(v, ui.month))),
   nPrintAll: () => {
     const recs = nippoTargets().filter(p => !ui.fCm || (ui.fCm === 'cm') === p.caremane).map(p => nippoOf(p.id, ui.month)).filter(Boolean);
-    const warn = recs.filter(n => n.auto || (n.caremane && !String(n.yosu || '').trim())).length;
+    const warn = recs.filter(n => n.auto || yosuMiss(n)).length;
     if (warn && !confirm(`まだ確認していない日報が ${warn} 枚あります（おまかせ／様子が未入力）。このまま印刷しますか？`)) return;
     doPrint(recs.map(nippoHTML).join(''));
   },
@@ -5012,7 +5123,7 @@ $('#main').addEventListener('change', e => {
   if (el.dataset.of){ ui.of = { ...(ui.of || {}), [el.dataset.of]:el.value }; if (['kind', 'to', 'from', 'who'].includes(el.dataset.of)) render(); return; }
   if (el.dataset.qadj !== undefined){ const i = +el.dataset.qadj, k = el.dataset.k, v = k === 'a' ? +el.value || 0 : el.value.trim();
     return payReqSet(ui.pmonth, x => ({ adj:(x.adj || []).map((y, j) => j === i ? { ...y, [k]:v } : y) }), '保存しました', k === 't'); }
-  if (el.dataset.pinfo) return commit(() => { const id = 'pi:' + ui.pT; let x = S.payreq.find(y => y.id === id); if (!x){ x = { id, th:ui.pT, kind:'info' }; S.payreq.push(x); } x[el.dataset.pinfo] = el.value.trim(); }, '保存しました', { noRender:true });
+  if (el.dataset.pinfo) return commit(() => { const id = piId(ui.pT, +el.dataset.pi); let x = S.payreq.find(y => y.id === id); if (!x){ x = { id, th:ui.pT, kind:'info' }; S.payreq.push(x); } x[el.dataset.pinfo] = el.value.trim(); }, '保存しました', { noRender:true });
   if (el.dataset.prep !== undefined){ const k = 'rep|' + ui.pmonth + '|' + el.dataset.prep, v = el.value.trim();
     return commit(() => { const a = { ...S.payAdj }; if (v === '') delete a[k]; else a[k] = Math.max(0, +v || 0); S.payAdj = a; }, '報告書の枚数を保存しました'); }
   if (el.dataset.qi) return commit(() => { const id = 'pi:' + STAFF; let x = S.payreq.find(y => y.id === id); if (!x){ x = { id, th:STAFF, kind:'info' }; S.payreq.push(x); } x[el.dataset.qi] = el.value.trim(); }, '保存しました', { noRender:true });
