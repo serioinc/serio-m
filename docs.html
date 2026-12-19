@@ -751,12 +751,13 @@ function normalize(s){
   if (!s.routeSkip || Array.isArray(s.routeSkip)) s.routeSkip = {};
   // 業務委託費（事務所だけ）：歩合率（施術者ごと・患者ごと）、そのほかの行（休み分・自費など）、単価
   if (!STAFF) delete s.payMine;   // payMine＝事務所から施術者に送る「その人の委託費の計算に使う物」（施術者用のデータだけが持つ）
-  if (STAFF) for (const l of ['payRates', 'payAdj', 'payConf', 'payBld', 'maruFix']) delete s[l];   // 委託費は事務所だけ（施術者のファイルには残さない）
+  if (STAFF) for (const l of ['payRates', 'payAdj', 'payConf', 'payBld', 'maruFix', 'billSel']) delete s[l];   // 委託費は事務所だけ（施術者のファイルには残さない）
   else {
     if (!s.payRates || Array.isArray(s.payRates)){ const r = { '石坂':0.4, '十川':0.55, '大澤':0.5, '大野':0.56 };   // 委託費・入金表 R8.11 の率。ほかは60%
       s.payRates = r; }   
     if (!s.payAdj || Array.isArray(s.payAdj)) s.payAdj = {};
     if (!s.payBld || Array.isArray(s.payBld)) s.payBld = {};
+    if (!s.billSel || Array.isArray(s.billSel)) s.billSel = {};   // 引き継ぎ・転居の月に事務所が選んだこと
     if (!s.maruFix || Array.isArray(s.maruFix)) s.maruFix = {};   // 同じ家・同じ建物のまとめ（患者id → 名前）
     if (!s.payConf || Array.isArray(s.payConf)) s.payConf = { ma:470, hk:470, on:300, v:[2300, 1150, 460, 150], meisai:10, report:480, def:0.6 };
     if (!s.payConf.grp) s.payConf = { ...s.payConf, grp:['serio', 'o2'] };   // 施術者がちがっても合算する施術所（セリオ治療院・セリオ上里）。ほかは個人の出張届なので施術者ごと
@@ -803,8 +804,8 @@ function reindex(){ P = new Map(S.patients.map(p => [p.id, p])); }
 
 /* ---- 変更の記録（複数PCで同時に編集しても1件ずつ合体できるようにする） ---- */
 const COLLS = ['patients','nippo','doctor','maru','subm','offreq','jc','payreq','mon'];   // mon＝問診シート（体験会）   // payreq＝施術者の委託費の請求（月ごとの提出・そのほかの行）と請求書に書く内容   // jc＝事務チェック表（集金・同意書依頼の行と、表ごとのメモ）   // offreq＝施術者からの「休みの連絡」   // maru＝〇×表、subm＝施術者の「提出済み」
-const LISTS = ['offices','commentList','goalList','yosuExamples','clinic','consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix'];
-const OFFICE_LISTS = ['consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix'];   // 事務所だけの記録（施術者には送らない）
+const LISTS = ['offices','commentList','goalList','yosuExamples','clinic','consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix','billSel'];
+const OFFICE_LISTS = ['consentOk','routeSkip','routeSeen','routeAt','payRates','payAdj','payConf','payBld','maruFix','billSel'];   // 事務所だけの記録（施術者には送らない）
 const bare = o => { const { u, ...r } = o; return JSON.stringify(r); };
 /* 問診シートは、事務所（基本情報）と施術者（測定）が同じ1枚を書くので、1枚まるごとではなく項目ごとに新しい方を残す。
    fu＝項目ごとの直した時刻（例：name、rom.sh1）。施術者のスマホが圏外のあいだに事務所が開いたり直したりしても、測定値が消えない */
@@ -1104,6 +1105,12 @@ const Staff = {
   },
   // 実際に施術する人（なければ担当）から、送り先のフォルダを決める。請求・書類の担当（p.therapist）と違う人もいる
   folderOf(p){ const t = p ? doerOf(p) : ''; return t ? this.list.find(f => t.startsWith(f.name)) || null : null; },
+  // 引き継いだ月から2か月後までは、前の担当のフォルダにも残す（その月の〇×表の提出と委託費の請求のため）
+  foldersOf(p){ const out = [this.folderOf(p)], cur = monthKey(new Date());
+    for (const h of p.hand || []) if (shiftMonth(hoMk(h), 2) >= cur){ const t = h.fd || h.from; out.push(this.list.find(x => t.startsWith(x.name)) || null); }
+    return out.filter(Boolean); },
+  // その〇×は、この施術者が付ける物か（引き継いだ月は、2人がそれぞれ自分の分だけを持つ）
+  ownsMaru(f, x){ const p = P.get(x.pid); if (!p) return true; if (!p.hand) return !x.th && this.folderOf(p) === f; const s = hoRecSeg(p, x); return !!s && s.d.startsWith(f.name); },
   soon(){ if (this.state !== 'on' || STAFF) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), 2500); },
   async run(){
     if (this.state !== 'on' || this.busy || !syncReady()) return;
@@ -1116,10 +1123,11 @@ const Staff = {
   incoming(f, r){
     const d = clone(r), mv = d.moved || {};
     const mine = pid => { const p = P.get(pid); return !p || this.folderOf(p) === f; };   // 事務所が知らない患者＝施術者が新しく足した人
+    const keep = pid => { const p = P.get(pid); return !p || this.foldersOf(p).includes(f); };   // 引き継いだ人：前の担当からも、日報・報告書・〇×は受け取る（患者の情報は今の担当だけ）
     d.patients = d.patients.filter(x => !mv[x.id] && mine(x.id));
-    d.nippo = d.nippo.filter(x => !mv[x.id] && mine(x.pid));
-    d.doctor = d.doctor.filter(x => !mv[x.id] && mine(x.pid));
-    d.maru = (d.maru || []).filter(x => !mv[x.id] && mine(x.pid) && !mxLockedRec(x));
+    d.nippo = d.nippo.filter(x => !mv[x.id] && keep(x.pid));
+    d.doctor = d.doctor.filter(x => !mv[x.id] && keep(x.pid));
+    d.maru = (d.maru || []).filter(x => !mv[x.id] && this.ownsMaru(f, x) && !mxLockedRec(x));
     d.subm = (d.subm || []).filter(x => !mv[x.id] && x.th === f.name);
     d.offreq = (d.offreq || []).filter(x => !mv[x.id] && x.th === f.name);
     d.jc = (d.jc || []).filter(x => !mv[x.id] && x.th === f.name);
@@ -1142,10 +1150,12 @@ const Staff = {
   payMineFor(f, ps){
     if (payNoReq(f.name)) return { th:f.name, noReq:true };
     const th = f.name, cur = monthKey(new Date()), C = S.payConf, rates = {}, bld = {}, others = {};
-    for (const p of ps){ if (mxIsOf(p, th)) rates[p.id] = payRate(th, p.id); if (S.payBld[p.id]) bld[p.id] = S.payBld[p.id]; }
+    for (const p of ps){ if (mxIsOf(p, th) || (p.hand || []).some(h => h.from.startsWith(th))) rates[p.id] = payRate(th, p.id); if (S.payBld[p.id]) bld[p.id] = S.payBld[p.id]; }
     for (const mk of [-2, -1, 0].map(n => shiftMonth(cur, n))){
-      const at = payAt(mk), mine = {}, pre = new Set(ps.map(p => payKey(p) + '|'));
-      for (const p of ps) for (const d of maruDays(p.id, mk)){ const k = payKey(p) + '|' + d; mine[k] = (mine[k] || 0) + 1; }
+      const at = payAt(mk), mine = {}, pre = new Set(), own = p => p.hand ? hoSegs(p, mk).filter(s => s.d.startsWith(th)) : [{ t:undefined }];
+      for (const p of ps) for (const s of own(p)){
+        for (let d = 1; d <= (p.mv ? daysIn(mk) : 1); d++) pre.add(payKey(p, s.t, mk, d) + '|');
+        for (const d of maruDays(p.id, mk, s.t)){ const k = payKey(p, s.t, mk, d) + '|' + d; mine[k] = (mine[k] || 0) + 1; } }
       const o = {}; for (const [k, n] of Object.entries(at)){ const i = k.lastIndexOf('|'); if (!pre.has(k.slice(0, i + 1))) continue; const x = n - (mine[k] || 0); if (x > 0) o[k] = x; }
       others[mk] = o;
     }
@@ -1155,8 +1165,8 @@ const Staff = {
   },
   // この施術者のフォルダに置く分（担当の患者と、その日報・報告書だけ）
   subsetFor(f, prev){
-    const ps = S.patients.filter(p => this.folderOf(p) === f), ids = new Set(ps.map(p => p.id));
-    const out = { patients:byId(ps), nippo:byId(S.nippo.filter(n => ids.has(n.pid))), doctor:byId(S.doctor.filter(d => ids.has(d.pid))), maru:byId(S.maru.filter(x => ids.has(x.pid))), subm:byId(S.subm.filter(x => x.th === f.name)), offreq:byId(S.offreq.filter(x => x.th === f.name)), jc:byId(S.jc.filter(x => x.th === f.name)), payreq:byId(S.payreq.filter(x => x.th === f.name)), mon:byId(S.mon.filter(x => x.th === f.name && !monDraft(x))) };
+    const ps = S.patients.filter(p => this.foldersOf(p).includes(f)), ids = new Set(ps.map(p => p.id));
+    const out = { patients:byId(ps), nippo:byId(S.nippo.filter(n => ids.has(n.pid))), doctor:byId(S.doctor.filter(d => ids.has(d.pid))), maru:byId(S.maru.filter(x => ids.has(x.pid) && this.ownsMaru(f, x))), subm:byId(S.subm.filter(x => x.th === f.name)), offreq:byId(S.offreq.filter(x => x.th === f.name)), jc:byId(S.jc.filter(x => x.th === f.name)), payreq:byId(S.payreq.filter(x => x.th === f.name)), mon:byId(S.mon.filter(x => x.th === f.name && !monDraft(x))) };
     out.payMine = this.payMineFor(f, ps);
     out.routeMine = this.routeMineFor(f) || (prev && prev.routeMine) || null;
     for (const l of LISTS) if (!OFFICE_LISTS.includes(l)) out[l] = S[l];
@@ -1261,9 +1271,9 @@ const AutoBk = {
 
 /* ================= 患者・記録の検索 ================= */
 const ptSort = (a, b) => (a.facility === '個人') - (b.facility === '個人') || String(a.facility).localeCompare(String(b.facility), 'ja') || a.name.localeCompare(b.name, 'ja');
-const activePatients = () => S.patients.filter(p => p.active).sort(ptSort);
+const activePatients = () => S.patients.filter(p => p.active && hoMine(p, monthKey(new Date()))).sort(ptSort);
 // その月に対象の人：終了した人は、終了した月まで残し、翌月から外す（本人 2026-12-19）
-const inMonth = (p, mk) => p.end && p.end.date ? p.end.date.slice(0, 7) >= mk : !!p.active;
+const inMonth = (p, mk) => hoMine(p, mk) && (p.end && p.end.date ? p.end.date.slice(0, 7) >= mk : !!p.active);
 const endBy = (p, ds) => !!(p.end && p.end.date && p.end.date < ds);   // その日より前に終了している（先の同意書・報告書はいらない）
 // 担当施術者（p.therapist）＝請求・〇×表・書類に名前が出る人。p.doer＝実際に施術する人（担当と違うときだけ。施術者用アプリはこの人に送る）
 /* 自動で患者を直す処理（担当名をそろえる・ルート表の反映・施術者フォルダとのやりとり）は、共有フォルダの最新を読み込んだあとだけ動かす。
@@ -1803,17 +1813,20 @@ function payReports(th, mk){
 }
 const payOffice = p => (p.doctor && p.doctor.office) || '';
 // 数えるかたまり：セリオ治療院・セリオ上里の患者は施術者がちがっても合算、ほかの施術所（出張届）は施術者ごと
-const payGrp = p => { const o = payOffice(p), th = sp(p.therapist); return !o ? 't:' + th : (S.payConf.grp || []).includes(o) ? 'o:' + o : 'o:' + o + '|t:' + th; };
+const payGrp = (p, t) => { const o = payOffice(p), th = t || sp(p.therapist); return !o ? 't:' + th : (S.payConf.grp || []).includes(o) ? 'o:' + o : 'o:' + o + '|t:' + th; };
 // 場所：事務所が「同じ家・同じ建物」とまとめた人はその名前、個人宅は1人ずつ、施設は施設名
-const payPlace = p => { const b = (S.payBld[p.id] || '').trim(); if (b) return 'b:' + facKey(b); const f = mxFac(p); return !f || /^個人/.test(f) ? 'p:' + p.id : 'f:' + facKey(f); };
-const payKey = p => payGrp(p) + '|' + payPlace(p);
+// 月の途中で転居した人は、その日にいた施設で数える
+const payPlace = (p, mk, d) => { const b = (S.payBld[p.id] || '').trim(); if (b) return 'b:' + facKey(b); const f = mxFac(p, mk, d); return !f || /^個人/.test(f) ? 'p:' + p.id : 'f:' + facKey(f); };
+const payKey = (p, t, mk, d) => payGrp(p, t) + '|' + payPlace(p, mk, d);
 function payAt(mk){   // その日・そのかたまり・その場所で何人施術したか（全員の〇×表から）
   const at = {};
-  for (const p of S.patients) for (const d of maruDays(p.id, mk)){ const k = payKey(p) + '|' + d; at[k] = (at[k] || 0) + 1; }
+  for (const p of S.patients) for (const s of p.hand ? hoSegs(p, mk).filter(s => !STAFF || s.d.startsWith(STAFF)) : [{ t:undefined }])
+    for (const d of maruDays(p.id, mk, s.t)){ const k = payKey(p, s.t, mk, d) + '|' + d; at[k] = (at[k] || 0) + 1; }
   if (STAFF && S.payMine) for (const [k, n] of Object.entries((S.payMine.others || {})[mk] || {})) at[k] = (at[k] || 0) + n;   // 合算する施設の、ほかの施術者の人数
   return at;
 }
-const payPatients = (th, mk) => S.patients.filter(p => mxIsOf(p, th) && ((p.active && !p.notMine && inMonth(p, mk)) || mxHas(p, mk) || mxEndIn(p, mk)));
+// 引き継いだ月は、前の担当・新しい担当の両方に出る（それぞれ自分が施術した日の分。今までの委託費・入金表と同じ）
+const payPatients = (th, mk) => S.patients.filter(p => mxIsOf(p, th, mk) && ((p.active && !p.notMine && inMonth(p, mk)) || mxHas(p, mk, th) || mxEndIn(p, mk)));
 // マッサージ部位数＝患者の「指示部位」の数（本人 2026-12-16）。指示部位がなければ、取り込んだ〇×表の部位数
 const payParts = p => (p.sites && p.sites.length) || +z2h((p.mx && p.mx.parts) || '') || 0;
 // 温罨法＝患者ごとに入れた「あり・なし」（p.onpou）。入れていなければ、取り込んだ〇×表の「温」
@@ -1824,10 +1837,10 @@ function payCalc(th, mk){
   const rows = mxGroups(ps).map(g => ({ name:g.name, rows:g.ps.map(p => {
     const mx = p.mx || {}, kb = mx.kubun || (p.henkei ? '変' + (p.henkeiParts || '') : '');
     const ma = payParts(p), hk = +((kb.match(/変\s*(\d+)/) || [])[1] || 0), on = payOn(p);
-    const days = maruDays(p.id, mk).filter(d => d <= nd), v = [0, 0, 0, 0];
-    for (const d of days){ const n = at[payKey(p) + '|' + d] || 1; v[n === 1 ? 0 : n === 2 ? 1 : n < 10 ? 2 : 3]++; }
+    const days = maruDays(p.id, mk, th).filter(d => d <= nd), v = [0, 0, 0, 0], own = p.hand ? (hoSegs(p, mk)[hoIdx(p, mk, th)] || {}).t : undefined;
+    for (const d of days){ const n = at[payKey(p, own, mk, d) + '|' + d] || 1; v[n === 1 ? 0 : n === 2 ? 1 : n < 10 ? 2 : 3]++; }
     const unit = C.ma * ma + C.hk * hk + C.on * on, sales = unit * days.length + v.reduce((a, x, i) => a + x * C.v[i], 0), rate = payRate(th, p.id);
-    return { p, fac:mxFac(p), sei:payIsSei(p), star:payStar(p), ma, hk, on, unit, n:days.length, v, rate, sales, pay:Math.round(sales * rate * 10) / 10, warn:!ma && days.length, noOff:!payOffice(p) && days.length };
+    return { p, fac:mxFac(p, mk), sei:payIsSei(p), star:payStar(p), ma, hk, on, unit, n:days.length, v, rate, sales, pay:Math.round(sales * rate * 10) / 10, warn:!ma && days.length, noOff:!payOffice(p) && days.length };
   }) }));
   const all = rows.flatMap(g => g.rows), dr = payRate(th, '');
   const meisai = all.filter(r => r.star && r.n).length;   // ★の人のうち、その月に施術した人
@@ -2128,7 +2141,7 @@ function ofMxHTML(o){
 function ofMxApply(keys, on){
   for (const k of keys){ const [pid, ds] = k.split('|'), mk = ds.slice(0, 7), d = String(+ds.slice(8)); if (mxLockedS(mk)) continue;
     let m = maruOf(pid, mk);
-    if (on){ if (!m){ m = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(m); } if (m.d[d] === '×') continue; m.d[d] = '×'; m.why = { ...(m.why || {}), [d]:'施術者都合' }; }
+    if (on){ if (!m) m = maruMake(pid, mk); if (m.d[d] === '×') continue; m.d[d] = '×'; m.why = { ...(m.why || {}), [d]:'施術者都合' }; }
     else if (m && m.d[d] === '×' && m.why && m.why[d] === '施術者都合'){ delete m.d[d]; const w = { ...m.why }; delete w[d]; if (Object.keys(w).length) m.why = w; else delete m.why; } }
 }
 function ofEachHTML(o){   // 特定の人だけ休むとき：振替を人ごとに
@@ -2557,9 +2570,9 @@ const subOf = (th, mk) => S.subm.find(x => x.th === th && x.month === mk && x.on
 const mxLockedS = mk => !!STAFF && !!subOf(STAFF, mk);
 const mxLockMsg = mk => `${+mk.slice(5)}月分は提出済みなので、〇×表は直せません。直すときは事務所に連絡してください。`;
 // 事務所：その患者の〇×表（請求する施術者の表）が、その月は提出済みか
-const mxLockedRec = x => { const p = P.get(x.pid); if (!p) return false; const th = mxThList().find(t => mxIsOf(p, t)) || sp(p.therapist); return !!subOf(th, x.month); };
+const mxLockedRec = x => { const p = P.get(x.pid); if (!p) return false; const own = (hoRecSeg(p, x) || {}).t || sp(p.therapist), th = mxThList().find(t => own.startsWith(t)) || own; return !!subOf(th, x.month); };
 const EXTRA_VIEWS = {}, AFTER_STAFF = [() => hkFromPhotos(), () => applyEnds()];
-let maruNoteHook = () => '';
+let maruNoteHook = () => '', maruTopHook = () => '';   // maruTopHook＝引き継ぎ・転居の月の患者（事務所だけ）
 function submitCard(){
   const now = new Date(), cur = monthKey(now), prev = shiftMonth(cur, -1);
   const ms = (now.getDate() <= 10 && !subOf(STAFF, prev) ? [prev] : []).concat([cur]);
@@ -3214,8 +3227,8 @@ function openMerge(ids){
         for (const n of S.nippo) if (n.pid === did) n.pid = keepId;
         for (const d of S.doctor) if (d.pid === did) d.pid = keepId;
         for (const r of S.maru.filter(x => x.pid === did)){
-          const ex = S.maru.find(x => x.pid === keepId && x.month === r.month);
-          if (ex) ex.d = { ...r.d, ...ex.d }; else S.maru.push({ id:'x:' + keepId + ':' + r.month, pid:keepId, month:r.month, d:{ ...r.d } });
+          const ex = S.maru.find(x => x.pid === keepId && x.month === r.month && (x.th || '') === (r.th || ''));
+          if (ex) ex.d = { ...r.d, ...ex.d }; else S.maru.push({ id:'x:' + keepId + ':' + r.month + (r.th ? ':' + r.th : ''), pid:keepId, month:r.month, d:{ ...r.d }, ...(r.th ? { th:r.th } : {}) });
         }
         S.maru = S.maru.filter(x => x.pid !== did);
         S.patients = S.patients.filter(p => p.id !== did);
@@ -3391,7 +3404,7 @@ function autoRoute(){
   RD = null; const R = routeDiffs(); if (!R.rps || !R.rps.length) return;
   const first = !S.routeSeen.length, seen = new Set(S.routeSeen), log = [];
   const byP = new Map(); for (const [rid, p] of R.link || []){ if (!byP.has(p.id)) byP.set(p.id, []); byP.get(p.id).push(R.rps.find(x => x.id === rid)); }
-  const work = clone(S.patients), W = new Map(work.map(p => [p.id, p]));
+  const work = clone(S.patients), W = new Map(work.map(p => [p.id, p])), hands = [], rawFac = new Map((Route.data.patients || []).map(r => [r.id, r.facility || '']));
   let filled = 0;   // 書類の訪問曜日が空の人（〇×表の青いマスが出ない）に、ルート表の曜日を入れた数
   for (const [pid, rs] of byP){
     const p = W.get(pid); if (!p || !p.active) continue;
@@ -3401,6 +3414,8 @@ function autoRoute(){
     if (rs.length === 1){
       look('rName', rs[0].raw, () => { const n = routeName(rs[0].raw); if (nmKey(n) !== nmKey(p.name)){ log.push(`${p.name} → ${n}（名前）`); p.name = n; } });
       look('rFac', rs[0].facility, () => { if (facKey(rs[0].facility) !== facKey(p.facility)){ log.push(`${p.name}：施設 ${p.facility} → ${rs[0].facility}`); p.facility = rs[0].facility; } });
+      // どんぐり・どんぐり花園・ナーシングの間で変わったら、転居かどうかを事務所に聞く（デイの場所のこともあるので、自動では変えない）
+      const dk = dgKey(rawFac.get(rs[0].id)); if (dk) look('rDg', dk, (cur, old) => { if (cur && old) p.mvQ = { d:todayStr(), from:old, to:cur }; });
     }
     if (live.length){
       const days = [...new Set(live.flatMap(x => x.days))].sort((a, b) => a - b), cnt = {};
@@ -3410,8 +3425,8 @@ function autoRoute(){
       if (!p.visitDays.length && days.length){ p.visitDays = days.slice(); p.rDays = days.join(); filled++; }
       if (th) look('rTh', th, () => { if (doerOf(p) === th) return;
         const same = !p.doer || sp(p.doer) === sp(p.therapist);   // 担当＝施術する人なら担当ごと変える。請求の担当が別の人なら施術する人だけ
-        log.push(`${p.name}：訪問する人 ${doerOf(p)} → ${th}`);
-        if (same){ p.therapist = th; p.doer = ''; } else p.doer = sp(p.therapist) === th ? '' : th; });
+        log.push(`${p.name}：訪問する人 ${doerOf(p)} → ${th}${same && doerOf(p) ? '（引き継ぎ。今月は2人の〇×表に出ます）' : ''}`);
+        if (same) hands.push([p.id, th]); else p.doer = sp(p.therapist) === th ? '' : th; });   // 担当が変わる人は、保存するときに「引き継ぎ」にする（今月は2人の〇×表に出る）
     }
   }
   // ルート表に新しく入った患者（書類アプリにいない・名前の似た人もいない）→ 自動で追加
@@ -3422,9 +3437,9 @@ function autoRoute(){
   adds.forEach(p => log.push(`${p.name} さんを追加（ルート表に新しく入った人）`));
   if (filled) log.push(`訪問曜日が「未設定」だった ${filled} 名に、ルート表の曜日を入れました（〇×表の青いマス）`);
   const seenNew = [...new Set([...S.routeSeen, ...R.rps.map(r => r.id)])];
-  const changed = JSON.stringify(work) !== JSON.stringify(S.patients) || adds.length;
+  const changed = JSON.stringify(work) !== JSON.stringify(S.patients) || adds.length || hands.length;
   if (!changed && !first && seenNew.length === S.routeSeen.length) return;
-  commit(() => { S.patients = work.concat(adds); S.routeSeen = seenNew; S.routeAt = at; }, log.length ? `ルート表の変更を書類にも入れました（${log.length}件）` : '', { noRender:true });
+  commit(() => { S.patients = work.concat(adds); for (const [id, th] of hands) thMove(S.patients.find(p => p.id === id), th, ''); S.routeSeen = seenNew; S.routeAt = at; }, log.length ? `ルート表の変更を書類にも入れました（${log.length}件）` : '', { noRender:true });
   if (log.length){ S.meta.routeLog = [...log.map(t => todayStr().slice(5).replace('-', '/') + '　' + t), ...(S.meta.routeLog || [])].slice(0, 30); persist(); }
   RD = null;
 }
@@ -3771,6 +3786,7 @@ function viewEnd(){
 function enSend(){
   const o = ui.en || enBlank(), p = P.get(o.pid);
   if (!p) return alert('患者さんを選んでください');
+  if (p.hand && !doerOf(p).startsWith(STAFF)) return alert(`${p.name} 様は、ほかの施術者に引き継いだ方です。終了の報告はいりません。\n〇×表の、最後に施術した日に「終」を付けてください。`);
   if (!o.date) return alert('終了日を入れてください');
   if (!o.why) return alert('理由を選んでください');
   const note = String(o.note || '').trim();
@@ -3793,7 +3809,8 @@ const ROUTE_ACTS = {
   rName: v => { const [rid, pid] = v.split('|'), r = routePatients().find(x => x.id === rid), p = P.get(pid); if (!r || !p) return;
     if (confirm(`書類アプリの「${p.name}」さんの名前を、ルート表の「${r.name}」に直します。\n（これから作る日報・報告書の名前になります。作り終わった書類は変わりません）`)) routeSet(pid, q => { q.routeId = rid; q.name = r.name; }, '名前をルート表に合わせました'); },
   rAdd: v => routeAdd(v),
-  rTh: v => { const [pid, t, how] = v.split('|'); routeSet(pid, p => { if (how === 'both'){ p.therapist = t; p.doer = ''; } else p.doer = sp(p.therapist) === t ? '' : t; }, how === 'both' ? `担当を${t}さんにしました` : `施術する人を${t}さんにしました`); },
+  rTh: v => { const [pid, t, how] = v.split('|'), p0 = P.get(pid); if (how === 'both' && p0 && sp(p0.therapist) && doerOf(p0) !== sp(t)) return handDialog(pid, t);
+    routeSet(pid, p => { if (how === 'both'){ p.therapist = t; p.doer = ''; } else p.doer = sp(p.therapist) === t ? '' : t; }, how === 'both' ? `担当を${t}さんにしました` : `施術する人を${t}さんにしました`); },
   rDays: v => { const [pid, ds] = v.split('|'); routeSet(pid, p => { p.visitDays = ds ? ds.split(',').map(Number) : []; }, '訪問曜日を直しました'); },
   rDaysEmpty: () => { const list = routeDiffs().days.filter(x => !x.p.visitDays.length); if (!confirm(`訪問曜日が「未設定」の ${list.length} 名に、ルート表の曜日を入れます。`)) return;
     commit(() => { for (const { r, p } of list){ const q = S.patients.find(x => x.id === p.id); if (q) q.visitDays = r.days.slice(); } }, `${list.length} 名の訪問曜日を入れました`); },
@@ -3932,6 +3949,9 @@ function openPatient(id){
     <label>担当施術者</label><input type="text" id="e_th" value="${esc(p.therapist)}" list="thList"><datalist id="thList">${[...new Set(S.patients.map(x => x.therapist).filter(Boolean))].map(t => `<option value="${esc(t)}">`).join('')}</datalist>
     ${STAFF ? '' : `<label>実際に施術する人</label><input type="text" id="e_doer" value="${esc(p.doer || '')}" list="thList" placeholder="担当施術者と同じなら空のまま">
     <label></label><div class="hint">請求の都合で、担当（〇×表・日報・報告書に名前が出る人）と実際に施術する人が違うときだけ入れます。<br>施術者用アプリはこの人のフォルダに送られ、この人が〇×・日報・報告書を入力します。〇×表は担当の人の表に入ります。</div>`}
+    ${STAFF || isNew ? '' : `<label data-hand style="display:none">引き継ぎ</label><div data-hand style="display:none"><label style="color:var(--ink)"><input type="radio" name="e_hm" value="d" checked> 新しい担当に引き継ぐ</label>　初めて施術する日 <input type="date" id="e_hd" value="${todayStr()}">
+      <div class="hint">その月は2人の〇×表に出ます。前の月までは、前の担当の表に残ります。</div>
+      <label style="color:var(--ink)"><input type="radio" name="e_hm" value=""> 入力まちがいを直すだけ（前からこの人が担当）</label></div>`}
     <label>訪問曜日</label><div class="chips" id="e_days">${chipsDays}</div>
     <label></label><div class="hint">施術日の候補と、施術の頻度（曜日の数×4回）に使います</div>
     <label>ケアマネ提出</label><label style="text-align:left;color:var(--ink)"><input type="checkbox" id="e_cm" ${p.caremane ? 'checked' : ''}> ケアマネに個人日報を提出する（「今月のご様子」を書く）</label>
@@ -3961,6 +3981,8 @@ function openPatient(id){
     <label>メモ</label><input type="text" id="e_memo" value="${esc(p.memo)}">
   </div>`, `${isNew ? '' : '<button class="danger" id="e_del">削除</button>'}<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="e_save">保存</button>`);
   $('#e_th').onchange = () => { const e = $('#e_prac'), v = $('#e_th').value.trim(); if (v && (!e.value.trim() || (sp(p.therapist) && sp(e.value).startsWith(sp(p.therapist))))){ e.value = pracOf(v); e.oninput(); } };   // 担当を変えたら、報告書の施術者氏名も変える
+  const hdShow = () => { const t = sp($('#e_th').value), dv = $('#e_doer') ? sp($('#e_doer').value) : '', on = !STAFF && !isNew && !!sp(p.therapist) && !!t && t !== sp(p.therapist) && (dv || t) !== doerOf(p); dlg.querySelectorAll('[data-hand]').forEach(x => x.style.display = on ? '' : 'none'); return on; };
+  $('#e_th').addEventListener('input', hdShow); if ($('#e_doer')) $('#e_doer').addEventListener('input', hdShow);
   $('#e_prac').oninput = () => { const h = $('#e_prac').parentNode.querySelector('[data-prachint]'); if (h) h.style.display = thSurname($('#e_prac').value) ? '' : 'none'; };
   const hks0 = [...dlg.querySelectorAll('#e_hks .chip.on')].map(c => c.dataset.hks).join();
   dlg.querySelectorAll('#e_hks .chip').forEach(c => c.onclick = () => { c.classList.toggle('on'); const n = dlg.querySelectorAll('#e_hks .chip.on').length; if (n) $('#e_hk').checked = true; $('#e_hkp').value = n || ''; });   // 部位数も一緒に直す
@@ -3973,6 +3995,8 @@ function openPatient(id){
   };
   $('#e_save').onclick = () => {
     const name = $('#e_name').value.trim(); if (!name) return alert('氏名を入れてください');
+    const was = { t:p.therapist, d:p.doer || '' }, hm = hdShow() && (dlg.querySelector('[name="e_hm"]:checked') || {}).value, hd = hm ? $('#e_hd').value : '';
+    if (hm && !hd) return alert('新しい担当が初めて施術する日を入れてください');
     p.name = name; p.facility = $('#e_fac').value.trim(); p.therapist = $('#e_th').value.trim();
     if ($('#e_doer')){ const dv = $('#e_doer').value.trim(); p.doer = dv && sp(dv) !== sp(p.therapist) ? dv : ''; }
     p.visitDays = [...dlg.querySelectorAll('#e_days .chip.on')].map(c => +c.dataset.day);
@@ -3995,7 +4019,8 @@ function openPatient(id){
       // 施術所を選び直したら、それを正しいものとする（食い違いのお知らせを消す）
       if (offChanged && p.officeExpect) p.officeExpect = p.doctor.office;
     }
-    commit(() => { const i = S.patients.findIndex(x => x.id === p.id); if (i >= 0) S.patients[i] = p; else S.patients.push(p); }, '保存しました');
+    commit(() => { const i = S.patients.findIndex(x => x.id === p.id); if (i >= 0) S.patients[i] = p; else S.patients.push(p);
+      if (hd){ const t = p.therapist, d = p.doer || ''; p.therapist = was.t; p.doer = was.d; thMove(p, t, d, hd, true); } }, '保存しました');
     dlg.close();
     if (!STAFF && routeApi()){ if (isNew){ if (confirm(`${p.name} さんを、ルート表にも入れますか？\n（ルート表の画面に切りかわります。訪問の曜日・時間・担当を入れてください）`)) routeNew(p.id); } else routePush(p); }
   };
@@ -4310,7 +4335,72 @@ function importJson(){
    アプリが作るExcelは「（アプリ作成）」を付けた別の名前のファイルにする。 */
 const MX_DEF_GROUP = 'セリオ', MX_SUFFIX = '（アプリ作成）', MX_DIR_RE = /^■〇×表/;
 const CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
-const maruOf = (pid, mk) => S.maru.find(r => r.pid === pid && r.month === mk);
+/* ---- 引き継ぎ（本人 2026-12-20「引継ぎの発生する月は同一人物が2名の施術者の表に登場する」） ----
+   p.hand = [{ d:新しい担当の初日, from:前の担当, fd:前に実際に施術していた人（担当とちがうときだけ）, to, at }]。
+   d の月は2人の〇×表に出る（1日からなら新しい人だけ）。それより前の月は前の担当の表のまま。
+   〇×の記録は、その月の最初の担当が 'x:患者:月'、あとの担当が 'x:患者:月:担当名'（th に担当名）。 */
+const hoMk = h => h.d.slice(0, 7);
+function hoSegs(p, mk){   // その月の担当（古い順）。t＝〇×表の担当、d＝実際に施術する人
+  let out = [{ t:sp(p.therapist), d:doerOf(p) }];
+  const hs = (p.hand || []).map((h, i) => [h, i]).sort((a, b) => a[0].d < b[0].d ? 1 : a[0].d > b[0].d ? -1 : b[1] - a[1]).map(x => x[0]);
+  for (const h of hs){
+    const m = hoMk(h), f = { t:h.from, d:h.fd || h.from }; if (mk > m) break;
+    if (mk < m) out = [f]; else if (+h.d.slice(8) > 1) out.unshift(f);
+  }
+  return out.filter((s, i) => out.findIndex(q => q.t === s.t) === i);
+}
+const hoDual = (p, mk) => !!p.hand && hoSegs(p, mk).length > 1;
+const hoMine = (p, mk) => !STAFF || !p.hand || hoSegs(p, mk).some(s => s.d.startsWith(STAFF));   // 施術者用：その月は自分の患者か
+const hoRecSeg = (p, r) => { const a = p.hand ? hoSegs(p, r.month) : [{ t:sp(p.therapist), d:doerOf(p) }]; return r.th ? a.find(s => s.t === r.th) : a[0]; };
+const hoIdx = (p, mk, th) => { const a = hoSegs(p, mk); return STAFF ? a.findIndex(s => s.d.startsWith(STAFF)) : th != null ? a.findIndex(s => !!th && s.t.startsWith(th)) : a.length - 1; };
+let mxSel = null;   // 事務所だけの表を描いている間だけ入る
+const hoP = pid => { const p = P.get(pid); return p && S.patients.includes(p) ? p : S.patients.find(x => x.id === pid); };
+function maruOf(pid, mk, th){
+  const p = mxSel ? null : hoP(pid); if (!p || !p.hand) return S.maru.find(r => r.pid === pid && r.month === mk && !r.th);
+  const i = hoIdx(p, mk, th); if (i < 0) return undefined;
+  const t = hoSegs(p, mk)[i].t; return S.maru.find(r => r.pid === pid && r.month === mk && (i ? r.th === t : !r.th));
+}
+function maruMake(pid, mk, th){   // なければ作る
+  let r = maruOf(pid, mk, th); if (r) return r;
+  const p = hoP(pid), i = p && p.hand ? hoIdx(p, mk, th) : 0, t = i > 0 ? hoSegs(p, mk)[i].t : '';
+  r = { id:'x:' + pid + ':' + mk + (t ? ':' + t : ''), pid, month:mk, d:{}, ...(t ? { th:t } : {}) }; S.maru.push(r); return r;
+}
+// 担当の移り変わりを変えて、〇×を今の形に分け直す。split＝1つだった〇×を、初日で2人に分ける（手で入れたとき）
+function hoApply(p, change, split){
+  const ms = new Map();
+  for (const r of S.maru.filter(r => r.pid === p.id)){ const a = hoSegs(p, r.month), s = hoRecSeg(p, r); if (!ms.has(r.month)) ms.set(r.month, { one:a.length < 2, rs:[] }); ms.get(r.month).rs.push({ t:(s || a[0]).t, d:{ ...r.d }, why:{ ...(r.why || {}) } }); }
+  change(); if (!(p.hand || []).length) delete p.hand;
+  for (const h of p.hand || []) if (!ms.has(hoMk(h))) ms.set(hoMk(h), { one:true, rs:[] });
+  for (const [mk, o] of ms){
+    const a = hoSegs(p, mk), box = a.map(() => ({ d:{}, why:{} })), h = a.length > 1 && (p.hand || []).filter(h => hoMk(h) === mk).pop();
+    for (const r of o.rs) for (const [k, m] of Object.entries(r.d)){
+      let i = a.findIndex(s => s.t === r.t);
+      if (h && ((split && o.one) || i < 0)) i = +k >= +h.d.slice(8) ? a.length - 1 : a.length - 2; else if (i < 0) i = a.length - 1;
+      const b = box[i]; if (isO(b.d[k]) && !isO(m)) continue; b.d[k] = m; if (r.why[k]) b.why[k] = r.why[k]; else delete b.why[k];
+    }
+    const ids = box.map((b, i) => 'x:' + p.id + ':' + mk + (i ? ':' + a[i].t : ''));
+    for (const r of S.maru) if (r.pid === p.id && r.month === mk && !ids.includes(r.id)){ r.d = {}; delete r.why; }   // 使わなくなった記録は空にして残す
+    box.forEach((b, i) => { let r = S.maru.find(x => x.id === ids[i]);
+      if (!r){ if (!i && !Object.keys(b.d).length) return; r = { id:ids[i], pid:p.id, month:mk, d:{}, ...(i ? { th:a[i].t } : {}) }; S.maru.push(r); }   // 新しい担当の分は空でも作る（スマホがこの記録に書く）
+      r.d = b.d; if (Object.keys(b.why).length) r.why = b.why; else delete r.why; });
+  }
+}
+// 担当を変える（d＝新しい担当の初日）。実際に施術する人が変わらないときは、請求の担当が変わるだけなので引き継ぎにしない
+function thMove(p, t, dr, d = todayStr(), split = false){
+  const from = sp(p.therapist), fd = doerOf(p), to = sp(t), set = () => { p.therapist = t; p.doer = dr || ''; };
+  if (!from || !to || from === to || fd === (sp(dr) || to)) return set();
+  const hs = p.hand || [], last = hs[hs.length - 1];
+  hoApply(p, () => { set(); p.hand = last && last.from === to && hoMk(last) === d.slice(0, 7) ? hs.slice(0, -1) : [...hs, { d, from, ...(fd !== from ? { fd } : {}), to, at:todayStr() }]; }, split);   // 同じ月に元の人に戻したら、引き継ぎはなかったことにする
+}
+/* ---- 転居（どんぐり・どんぐり花園・ナーシングなど） ---- p.mv = [{ d:転居した日, from, fromNo, to, toNo }]。今の施設は p.mx.fac（番号は p.mx.facNo） */
+const DG_FACS = [['どんぐり', '1', 'どんぐり'], ['どんぐり花園', '2', 'どんぐり花園'], ['ナーシング', '3', 'ナーシングホームどんぐり']];   // 名前と番号は「施設番号表（住所録）」・今までの〇×表のとおり
+const dgKey = f => /こころ|ことぶき/.test(f || '') ? '' : /ナーシング/.test(f || '') ? 'ナーシング' : /花園|どん花/.test(f || '') ? 'どんぐり花園' : /どんぐり/.test(f || '') ? 'どんぐり' : '';
+const facLb = f => (DG_FACS.find(x => x[0] === f) || [])[2] || f;
+function mvAt(p, mk, day){   // その日（月だけなら月末）にいた施設。転居の記録がない・転居のあとなら null
+  if (!p.mv || !mk) return null; const ds = mxDs(mk, day || 31); let r = null;
+  for (const m of p.mv.slice().sort((a, b) => a.d < b.d ? 1 : -1)){ if (ds >= m.d) break; r = m; }
+  return r ? { f:r.from, no:r.fromNo || '' } : null;
+}
 const isO = m => m === '〇' || m === '新' || m === '終';   // 施術した日（回数に入れる印）
 const mxCls = m => m === '×' ? 'x' : isO(m) ? (m === '〇' ? 'o' : 'o sp') : '';
 const mxOn = (pid, ds) => { const p = S.patients.find(x => x.id === pid); return p && p.end && p.end.date === ds ? '終' : '〇'; };   // 〇を付けるとき、終了日なら「終」
@@ -4321,16 +4411,18 @@ function endMark(pid, mk, date){ const r = maruOf(pid, mk); if (!r) return; cons
   for (const k of Object.keys(r.d)) if (r.d[k] === '終' && k !== day) r.d[k] = '〇'; if (day) r.d[day] = '終'; }
 // 次に押すマスに「新」「終」を入れるボタン
 const mxMkBar = () => `<div class="mkbar"><span>特別な印：</span>${[['新', '施術を始めた日'], ['終', '施術を終えた日']].map(([k, t]) => `<button class="${ui.xMk === k ? 'on' : ''}" data-act="xMk" data-v="${k}"><b>${k}</b> ${t}</button>`).join('')}<span class="hint">${ui.xMk ? `「${ui.xMk}」を入れる日のマスを押してください（やめるときは、もう一度ボタンを押す）` : 'ボタンを押してから、日のマスを押すと入ります。〇と同じように1回と数えます。'}</span></div>`;
-const maruDays = (pid, mk) => { const r = maruOf(pid, mk); return r ? Object.keys(r.d).filter(k => isO(r.d[k])).map(Number).sort((a, b) => a - b) : []; };
+// th を付けなければ全員の分（引き継いだ月は2人の分を合わせた日）。施術者用では自分の分
+const maruDays = (pid, mk, th) => { const p = !STAFF && th == null && !mxSel && hoP(pid), rs = p && hoDual(p, mk) ? hoSegs(p, mk).map(s => maruOf(pid, mk, s.t)) : [maruOf(pid, mk, th)];
+  return [...new Set(rs.filter(Boolean).flatMap(r => Object.keys(r.d).filter(k => isO(r.d[k])).map(Number)))].sort((a, b) => a - b); };
 const mxNorm = v => { const s = sp(v); return /^[〇○◯]$/.test(s) ? '〇' : /^[×✕✖xXｘＸ]$/.test(s) ? '×' : s === '新' || s === '終' ? s : ''; };
 const mxCountF = ref => ['〇', '新', '終'].map(k => `COUNTIF(${ref},"${k}")`).join('+');   // Excelの回数の式
 const mxTherapist = () => STAFF || ui.xT || '';
 // 事務所：施術者は名字で分ける（「山田」と「山田太郎」は同じ人。Dropbox のフォルダ名と同じ考え方）
 function mxThList(){
   const ns = therapistNames(), base = Staff.list.length ? Staff.list.map(f => f.name) : ns.filter(t => !ns.some(u => u !== t && t.startsWith(u)));
-  return [...new Set(base)].filter(t => S.patients.some(p => sp(p.therapist).startsWith(t)));
+  return [...new Set(base)].filter(t => S.patients.some(p => sp(p.therapist).startsWith(t) || (p.hand || []).some(h => h.from.startsWith(t))));
 }
-const mxIsOf = (p, th) => !!th && sp(p.therapist).startsWith(th);
+const mxIsOf = (p, th, mk) => !!th && (mk && p.hand ? hoSegs(p, mk).some(s => s.t.startsWith(th)) : sp(p.therapist).startsWith(th));   // mk を付けると、その月の担当で見る（引き継いだ月は2人とも）
 const mxGroup = p => (p.mx && p.mx.group) || MX_DEF_GROUP;
 const mxOrd = p => p.mx && p.mx.order != null && p.mx.order !== '' ? +p.mx.order : 1e4;
 const mxWeekText = p => p.visitDays.slice().sort().map(d => WEEK[d]).join('・');
@@ -4339,17 +4431,18 @@ const nmKey = s => sp(s).replace(/[(（].*$/, '').replace(/髙/g, '高').replace
 const z2h = s => String(s || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 const mxMonthFrom = s => { const m = z2h(s).match(/R\s*(\d{1,2})\s*[.．]\s*(\d{1,2})(?!\d)/); return m && +m[2] >= 1 && +m[2] <= 12 ? `${2018 + +m[1]}-${p2(+m[2])}` : ''; };
 // 〇×表に載せる人＝利用中の人は全員（本人 2026-12-16）と、その月に〇×がある人・その月に終了した人
-const mxHas = (p, mk) => Object.keys((maruOf(p.id, mk) || {}).d || {}).length > 0;
+const mxHas = (p, mk, th) => Object.keys((maruOf(p.id, mk, th) || {}).d || {}).length > 0;
 function mxPatients(mk){
   const th = mxTherapist(); if (!th) return [];
-  return S.patients.filter(p => (STAFF || mxIsOf(p, th)) && ((p.active && !p.notMine && inMonth(p, mk)) || mxHas(p, mk) || mxEndIn(p, mk)));
+  return S.patients.filter(p => (STAFF ? hoMine(p, mk) : mxIsOf(p, th, mk)) && !(mxSel && mxSel.skip(p)) && ((p.active && !p.notMine && inMonth(p, mk)) || mxHas(p, mk, th) || mxEndIn(p, mk)));
 }
 function mxOutside(mk){
   const th = mxTherapist(); if (!th) return [];
   return [];   // 利用中の人は全員〇×表に入るので、「表に入っていない人」はいない（本人 2026-12-16）
 }
 // 〇×表に書く名前・施設名・曜日は、取り込んだ表の書き方のまま（なければアプリの登録）
-const mxFac = p => (p.mx && p.mx.fac) || p.facility || '';
+// 月の途中で転居した人は、月末にいた施設（day を付けるとその日の施設）
+const mxFac = (p, mk, day) => (mxSel && mxSel.fac(p)) || (mvAt(p, mk, day) || { f:(p.mx && p.mx.fac) || p.facility || '' }).f;
 const mxName = p => (p.mx && p.mx.name) || p.name;
 function mxWeek(p){
   const w = p.mx && p.mx.week;
@@ -4357,10 +4450,12 @@ function mxWeek(p){
   return mxWeekText(p);
 }
 // 施設の番号：空なら、同じ施設のほかの人の番号を使う（個人宅は「-」）
-function mxFacNo(p){
+function mxFacNo(p, mk){
+  const sf = mxSel && mxSel.fac(p); if (sf) for (const m of p.mv || []){ if (m.from === sf && m.fromNo) return m.fromNo; if (m.to === sf && m.toNo) return m.toNo; }
+  const old = mvAt(p, mk); if (old && old.no) return old.no;
   const mx = p.mx || {}; if (mx.facNo) return mx.facNo; if (p.facNo) return p.facNo;   // p.facNo＝施設番号表から入れた番号
-  const fac = mxFac(p); if (!fac) return '';
-  const nos = new Set(S.patients.filter(q => q !== p && q.mx && q.mx.facNo && mxFac(q) === fac).map(q => q.mx.facNo));
+  const fac = mxFac(p, mk), now = q => (q.mx && q.mx.fac) || q.facility || ''; if (!fac) return '';
+  const nos = new Set(S.patients.filter(q => q !== p && q.mx && q.mx.facNo && now(q) === fac).map(q => q.mx.facNo));
   if (nos.size === 1) return [...nos][0];
   return /^個人/.test(fac) ? '-' : '';
 }
@@ -4379,9 +4474,9 @@ function mxWho(th){
 function viewMaru(){
   const mk = ui.xmonth, th = mxTherapist(), nd = daysIn(mk);
   const top = `<div class="toolbar">${monthNav('xmonth')}<span class="spacer"></span>${STAFF ? '' : '<button data-act="xKarte" title="「■カルテ番号（一般・生保）.xlsx」の一般管理表・生保管理表から、全員の登録番号（カルテ番号）を入れます">カルテ番号をExcelから入れる</button> <button data-act="xFacNo" title="「■メディカルク　施設番号表（住所録）.xlsx」から、〇×表の「施設の番号」を入れます">施設番号をExcelから入れる</button>'}${!STAFF && mxTherapist() ? subTagOf(mxTherapist(), ui.xmonth) : ''}${STAFF ? '' : `<select data-f="xT"><option value="">担当を選ぶ</option>${mxThList().map(t => `<option ${ui.xT === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`}</div>`;
-  if (!th) return top + `<div class="card"><b>右上で施術者を選んでください。</b><div class="hint">〇×表は施術者ごとに1枚です。</div></div>`;
+  if (!th) return top + (STAFF || mxSel ? '' : maruTopHook(mk)) + `<div class="card"><b>右上で施術者を選んでください。</b><div class="hint">〇×表は施術者ごとに1枚です。</div></div>`;
   const lockNote = mxLockedS(mk) ? `<div class="banner warn">🔒 ${esc(mxLockMsg(mk))}</div>` : (STAFF ? '' : maruNoteHook(th, mk));
-  const list = mxPatients(mk), outside = mxOutside(mk), groups = mxGroups(list), recs = new Map(S.maru.filter(r => r.month === mk).map(r => [r.pid, r.d])), whys = new Map(S.maru.filter(r => r.month === mk && r.why).map(r => [r.pid, r.why]));
+  const list = mxPatients(mk), outside = mxOutside(mk), groups = mxGroups(list), mrs = list.map(p => [p.id, maruOf(p.id, mk, th)]).filter(x => x[1]), recs = new Map(mrs.map(([id, r]) => [id, r.d])), whys = new Map(mrs.filter(([, r]) => r.why).map(([id, r]) => [id, r.why]));
   const now = new Date(), tday = monthKey(now) === mk ? now.getDate() : 0;
   const wc = d => { const w = wdOf(mk, d); return (w === 5 ? 'sat' : w === 6 ? 'sun' : '') + (d === tday ? ' t' : ''); };
   const days = Array.from({ length:nd }, (_, i) => i + 1);
@@ -4392,17 +4487,17 @@ function viewMaru(){
     let bMerge = false;
     g.ps.forEach((p, i) => {
       const mx = p.mx || {}, d0 = recs.get(p.id) || {}, vd = new Set(p.visitDays), n = days.filter(d => isO(d0[d])).length; total += n;
-      const fac = mxFac(p), top = i === 0 || mxFac(g.ps[i - 1]) !== fac;
-      let span = 1; if (top) while (i + span < g.ps.length && mxFac(g.ps[i + span]) === fac) span++;
-      const kb = mx.kubun || (p.henkei ? '変' + (p.henkeiParts || '') : ''), no = mxFacNo(p);
-      if (top) bMerge = no !== '-' && no !== '' && g.ps.slice(i, i + span).every(q => mxFacNo(q) === no);   // 同じ施設で番号が同じなら1つにまとめる（個人の「-」は行ごと）
+      const fac = mxFac(p, mk), top = i === 0 || mxFac(g.ps[i - 1], mk) !== fac;
+      let span = 1; if (top) while (i + span < g.ps.length && mxFac(g.ps[i + span], mk) === fac) span++;
+      const kb = mx.kubun || (p.henkei ? '変' + (p.henkeiParts || '') : ''), no = mxFacNo(p, mk);
+      if (top) bMerge = no !== '-' && no !== '' && g.ps.slice(i, i + span).every(q => mxFacNo(q, mk) === no);   // 同じ施設で番号が同じなら1つにまとめる（個人の「-」は行ごと）
       const kbc = /^般/.test(kb) ? 'kb-han' : /^変/.test(kb) ? 'kb-hen' : /^生/.test(kb) ? 'kb-sei' : '';
       body += `<tr>${top ? `<td class="l s1 fac" rowspan="${span}" title="${esc(fac)}">${esc(fac)}</td>` : ''}${!bMerge ? `<td class="s2">${esc(no)}</td>` : top ? `<td class="s2" rowspan="${span}">${esc(no)}</td>` : ''}
         <td class="s3">${esc(mxReg(p))}</td>
-        <td class="l s4"><b class="pname" data-act="xInfo" data-v="${p.id}" title="〇×表の情報（番号・区分など）を直す">${esc(mxName(p))}</b>${p.end && p.end.date && (p.end.date <= todayStr() || !p.active) ? ` <span class="tag" title="${esc(p.end.note || '')}">${esc(endTag(p))}</span>` : p.active ? '' : ' <span class="tag">終了</span>'}${!STAFF && doerDiff(p) ? ` <span class="tag" title="〇×は ${esc(sp(p.doer))} さんが入力します">施術 ${esc(sp(p.doer))}</span>` : ''}</td>
+        <td class="l s4"><b class="pname" data-act="xInfo" data-v="${p.id}" title="〇×表の情報（番号・区分など）を直す">${esc(mxName(p))}</b>${hoTag(p, mk, th)}${p.end && p.end.date && (p.end.date <= todayStr() || !p.active) ? ` <span class="tag" title="${esc(p.end.note || '')}">${esc(endTag(p))}</span>` : p.active ? '' : ' <span class="tag">終了</span>'}${!STAFF && doerDiff(p) ? ` <span class="tag" title="〇×は ${esc(sp(p.doer))} さんが入力します">施術 ${esc(sp(p.doer))}</span>` : ''}</td>
         <td class="l sama">様${esc(mx.note || '')}</td><td class="${kbc}">${esc(kb)}</td><td class="${/温/.test(mx.on || '') ? 'onp' : ''}">${esc(mx.on || '')}</td><td>${esc(mx.parts || '')}</td><td class="wk">${esc(mxWeek(p))}</td>
         ${days.map(d => { const m = d0[d] || '', w = m === '×' ? ((whys.get(p.id) || {})[d] || '') : ''; return `<td class="dc ${mxAfterEnd(p, mk, d) ? 'ended' : vd.has(wdOf(mk, d)) ? 'v' : ''} ${mxCls(m)} ${w ? 'xr' : ''} ${d === tday ? 't' : ''}" data-act="xCell" data-v="${p.id}|${d}"${w ? ` title="${esc(w)}"` : ''}>${m}</td>`; }).join('')}
-        <td class="n">${n}</td><td class="allo">${(() => { const e = mxPlanDays(p, mk).filter(d => !d0[d]).length; return p.visitDays.length ? `<button class="small" data-act="xAllO" data-v="${p.id}" ${e ? '' : 'disabled'} title="${e ? '訪問曜日で空いている日（' + e + '日）に〇を付けます。×の日はそのままです' : '予定日は、みんな〇か×が入っています'}">予定日に〇</button>` : '<span class="hint" title="訪問曜日が入っていません">—</span>'; })()}</td></tr>`;
+        <td class="n">${n}</td><td class="allo">${(() => { const e = mxPlanDays(p, mk, th).filter(d => !d0[d]).length; return p.visitDays.length ? `<button class="small" data-act="xAllO" data-v="${p.id}" ${e ? '' : 'disabled'} title="${e ? '訪問曜日で空いている日（' + e + '日）に〇を付けます。×の日はそのままです' : '予定日は、みんな〇か×が入っています'}">予定日に〇</button>` : '<span class="hint" title="訪問曜日が入っていません">—</span>'; })()}</td></tr>`;
     });
   }
   const who = mxWho(th), canDb = !STAFF && Staff.state === 'on' && who.f;
@@ -4410,7 +4505,7 @@ function viewMaru(){
   const awayCard = away.length ? `<div class="card" style="margin-top:12px"><b>${esc(th)}さんが施術して、ほかの人の〇×表に入る患者（${away.length}名）</b>
     <div class="hint">〇×は ${esc(th)} さんが施術者用アプリで入力し、請求する人の〇×表に自動で入ります。移すには「患者」タブで「担当施術者」と「実際に施術する人」を直します。</div>
     <table class="list" style="margin-top:6px"><tbody>${away.map(p => { const t = mxThList().find(x => mxIsOf(p, x)) || sp(p.therapist); return `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.facility)}</td><td>〇 ${maruDays(p.id, mk).length} 回</td><td class="hint">${esc(sp(p.therapist))} さんの表</td><td class="act"><button class="small" data-act="xGo" data-v="${esc(t)}">その表を見る</button></td></tr>`; }).join('')}</tbody></table></div>` : '';
-  return top + lockNote + `<div class="card"><div class="toolbar" style="margin:0">
+  return top + (STAFF || mxSel ? '' : maruTopHook(mk)) + lockNote + `<div class="card"><div class="toolbar" style="margin:0">
       <span class="stat"><b>${esc(STAFF || th)}</b> さん</span><span class="stat">患者 <b>${list.length}</b> 名</span><span class="stat">〇 合計 <b>${total}</b> 回</span>
       <span class="spacer"></span>
       ${canDb ? '<button data-act="xFromDb">Dropboxの〇×表から取り込む</button>' : ''}
@@ -4428,8 +4523,32 @@ function viewMaru(){
     <div class="hint">表に入れる人は「表に入れる」、自分の担当でない人は「担当ではありません」を押してください（事務所に伝わります）。${STAFF ? '施術が終わった人（逝去・退所など）は、事務所に伝えてください。終了の手続きは事務所がします。' : '終了した人は「終了の手続き」から。'}</div>
     <table class="list" style="margin-top:6px"><tbody>${outside.map(p => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.facility)}</td><td class="hint">${esc(mxWeekText(p))}</td><td class="act" style="white-space:nowrap"><button class="small primary" data-act="xAdd" data-v="${p.id}">表に入れる</button>${STAFF ? '' : ' <button class="small" data-act="xEnd" data-v="' + p.id + '">終了の手続き</button>'} <button class="small" data-act="xNotMine" data-v="${p.id}">担当ではありません</button></td></tr>`).join('')}</tbody></table></div>` : ''}${awayCard}`;
 }
+// 引き継いだ月の人の印（前の担当の表には「次の人」、新しい担当の表には「前の人」）
+function hoTag(p, mk, th){
+  if (mxSel || !hoDual(p, mk)) return ''; const a = hoSegs(p, mk), i = hoIdx(p, mk, th); if (i < 0) return '';
+  return `<div style="font-size:11px;color:#7a2fa0;font-weight:400" title="この月に担当が変わりました">${[i ? '前：' + esc(a[i - 1].t) : '', i < a.length - 1 ? '次：' + esc(a[i + 1].t) : ''].filter(Boolean).join('　')}</div>`;
+}
+// 事務所：担当の引き継ぎを手で入れる
+function handDialog(pid, to){
+  if (STAFF) return; const p0 = P.get(pid), ths = [...new Set([...mxThList(), ...(Staff.list || []).map(f => f.name), ...(to ? [to] : [])])];
+  const opt = cur => `<option value="">（選ぶ）</option>${ths.map(t => `<option ${t === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}`, near = t => ths.find(x => sp(t).startsWith(x)) || '';
+  openDialog('担当の引き継ぎを入れる', `<div class="form" style="width:min(560px,90vw)"><label>患者</label><select id="ho_p"><option value="">（選ぶ）</option>${activePatients().map(p => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}（${esc(sp(p.therapist) || '担当なし')}）</option>`).join('')}</select>
+    <label>前の担当</label><select id="ho_f">${opt(p0 ? near(p0.therapist) : '')}</select><label>新しい担当</label><select id="ho_t">${opt(to || '')}</select>
+    <label>新しい担当の初日</label><div><input type="date" id="ho_d" value="${todayStr()}"><div class="hint">新しい担当が初めて施術した日です。その月は2人の〇×表に出ます（1日なら、新しい担当の表だけ）。<br>もう付いている〇×は、この日より前は前の担当、この日からは新しい担当の表に分けます。</div></div></div>`,
+    `${pid ? '<button id="ho_fix">引き継ぎではなく、担当だけ直す</button>' : ''}<span class="spacer"></span><button data-close>キャンセル</button><button class="primary" id="ho_ok">入れる</button>`);
+  $('#ho_p').onchange = e => { const p = P.get(e.target.value); if (p) $('#ho_f').value = near(p.therapist); };
+  if ($('#ho_fix')) $('#ho_fix').onclick = () => { const t = $('#ho_t').value; if (!t) return alert('新しい担当を選んでください'); commit(() => { const p = S.patients.find(x => x.id === pid); p.therapist = t; p.doer = ''; }, `担当を${t}さんにしました`); dlg.close(); };
+  $('#ho_ok').onclick = () => { const p = P.get($('#ho_p').value), f = $('#ho_f').value, t = $('#ho_t').value, d = $('#ho_d').value;
+    if (!p || !f || !t || !d) return alert('患者・前の担当・新しい担当・初日を入れてください'); if (f === t) return alert('前の担当と新しい担当が同じです');
+    const cur = near(p.therapist); if (cur !== f && cur !== t) return alert(`今の担当は ${sp(p.therapist)} さんです。前の担当か新しい担当のどちらかを、今の担当にしてください`);
+    if ((p.hand || []).some(h => h.d >= d)) return alert('この人は、この日より後の引き継ぎがもう入っています');
+    commit(() => { const q = S.patients.find(x => x.id === p.id);
+      if (cur === f) thMove(q, t, '', d, true); else hoApply(q, () => { q.hand = [...(q.hand || []), { d, from:f, to:t, at:todayStr() }]; }, true); }, `${p.name} さんの引き継ぎを入れました`);
+    if (ui.tab === 'maru' || ui.tab === 'maruFix') ui.xmonth = d.slice(0, 7); dlg.close(); render(); };
+}
 function openMaruInfo(pid){
   const p = P.get(pid); if (!p) return;
+  if (STAFF && p.hand && !doerOf(p).startsWith(STAFF)) return toast('引き継いだ方の情報は、今の担当か事務所が直します');
   const mx = p.mx || {}, who = mxWho(mxTherapist() || sp(p.therapist));
   const groups = [...new Set([MX_DEF_GROUP, who.name + '出張届', ...S.patients.map(x => x.mx && x.mx.group).filter(Boolean)])];
   const ons = [...new Set(['', '温', '(温)', '-', mx.on || ''])], autoNo = mx.facNo ? '' : mxFacNo(p);
@@ -4476,7 +4595,7 @@ function openMaruInfo(pid){
 // ×の理由の一覧（スマホの予定から×をつけたときに入る。Excelの〇×表には書かない）
 function mxWhyList(list, whys, mk){
   const rows = [];
-  for (const p of list){ const w = whys.get(p.id) || {}, d0 = (maruOf(p.id, mk) || {}).d || {};
+  for (const p of list){ const w = whys.get(p.id) || {}, d0 = (maruOf(p.id, mk, mxTherapist()) || {}).d || {};
     for (const d of Object.keys(w).filter(d => d0[d] === '×').sort((a, b) => a - b)) rows.push({ p, d:+d, w:w[d] }); }
   if (!rows.length) return '';
   const g = new Map(); for (const r of rows){ const k = r.p.id + '|' + r.w; if (!g.has(k)) g.set(k, { p:r.p, w:r.w, ds:[] }); g.get(k).ds.push(r.d); }
@@ -4486,11 +4605,16 @@ function mxWhyList(list, whys, mk){
 // 予定日＝その月の、訪問曜日の日
 // 予定日＝その月の、訪問曜日の日（先の日も。先の日が入るときは押したときに確かめる。本人 2026-12-15）
 const mxIsFuture = (mk, d) => { const t = new Date(), m = monthKey(t); return mk > m || (mk === m && d > t.getDate()); };
-const mxPlanDays = (p, mk) => Array.from({ length:daysIn(mk) }, (_, i) => i + 1).filter(d => p.visitDays.includes(wdOf(mk, d)) && !mxAfterEnd(p, mk, d));
+const mxPlanDays = (p, mk, th) => Array.from({ length:daysIn(mk) }, (_, i) => i + 1).filter(d => p.visitDays.includes(wdOf(mk, d)) && !mxAfterEnd(p, mk, d) && hoPlan(p, mk, th, d));
+// 引き継いだ月の予定日：前の担当は引き継ぐ日の前まで、新しい担当はその日から
+function hoPlan(p, mk, th, d){
+  if (!hoDual(p, mk)) return true; const a = hoSegs(p, mk), i = hoIdx(p, mk, th), hs = p.hand.filter(h => hoMk(h) === mk).sort((x, y) => x.d < y.d ? -1 : 1).slice(-(a.length - 1));
+  return i >= 0 && (i === 0 || d >= +(hs[i - 1] || hs[0]).d.slice(8)) && (i === a.length - 1 || d < +(hs[i] || hs[hs.length - 1]).d.slice(8));
+}
 // 表の全員：まだ空いている予定日
 function mxAllPlan(list, mk){
   const out = []; let days = 0;
-  for (const p of list){ const r = maruOf(p.id, mk), cur = (r && r.d) || {}, add = mxPlanDays(p, mk).filter(d => !cur[d]); if (add.length){ out.push({ p, add }); days += add.length; } }
+  for (const p of list){ const r = maruOf(p.id, mk, mxTherapist()), cur = (r && r.d) || {}, add = mxPlanDays(p, mk, mxTherapist()).filter(d => !cur[d]); if (add.length){ out.push({ p, add }); days += add.length; } }
   return { out, days, people:out.length };
 }
 function mxAllOAll(){
@@ -4501,8 +4625,7 @@ function mxAllOAll(){
   if (!confirm('表の全員の予定日に〇を付けます。\n' + e.people + '名・合わせて ' + e.days + 'マス' + (fut ? '\n\n（未来の日付も含まれますがいいですか？　先の日：' + fut + 'マス）' : '') + '\n\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
   commit(() => {
     for (const { p, add } of e.out){
-      let r = maruOf(p.id, mk);
-      if (!r){ r = { id:'x:' + p.id + ':' + mk, pid:p.id, month:mk, d:{} }; S.maru.push(r); }
+      const r = maruMake(p.id, mk, mxTherapist());
       for (const d of add) if (!r.d[d]) r.d[d] = mxOn(r.pid, mxDs(mk, d));
     }
   }, e.people + '名の予定日（' + e.days + 'マス）に〇を付けました');
@@ -4510,23 +4633,21 @@ function mxAllOAll(){
 function mxAllO(pid){
   const p = P.get(pid), mk = ui.xmonth; if (!p) return;
   if (mxLockedS(mk)) return toast(mxLockMsg(mk));
-  const r0 = maruOf(pid, mk), cur = (r0 && r0.d) || {}, add = mxPlanDays(p, mk).filter(d => !cur[d]);
+  const r0 = maruOf(pid, mk, mxTherapist()), cur = (r0 && r0.d) || {}, add = mxPlanDays(p, mk, mxTherapist()).filter(d => !cur[d]);
   if (!add.length) return toast('予定日は、みんな〇か×が入っています');
   const fut = add.filter(d => mxIsFuture(mk, d));
   if (!confirm(p.name + ' さんの予定日 ' + add.length + '日（' + add.join('・') + '日）に〇を付けます。' + (fut.length ? '\n\n（未来の日付も含まれますがいいですか？　先の日：' + fut.join('・') + '日）' : '') + '\n\n×の日・もう〇がある日はそのままです。お休みの日があれば、あとでそのマスを×にしてください。')) return;
   commit(() => {
-    let r = maruOf(pid, mk);
-    if (!r){ r = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(r); }
+    const r = maruMake(pid, mk, mxTherapist());
     for (const d of add) if (!r.d[d]) r.d[d] = mxOn(r.pid, mxDs(mk, d));
   }, p.name + ' さんの予定日 ' + add.length + '日に〇を付けました');
 }
 function mxToggle(v, mk = ui.xmonth){
   const [pid, d] = v.split('|');
   if (mxLockedS(mk)) return toast(mxLockMsg(mk));
-  if (mxAfterEnd(P.get(pid) || {}, mk, +d) && !((maruOf(pid, mk) || {}).d || {})[d]) return toast('終了日（' + mdS(P.get(pid).end.date) + '）より後の日です');
+  if (mxAfterEnd(P.get(pid) || {}, mk, +d) && !((maruOf(pid, mk, mxTherapist()) || {}).d || {})[d]) return toast('終了日（' + mdS(P.get(pid).end.date) + '）より後の日です');
   commit(() => {
-    let r = maruOf(pid, mk);
-    if (!r){ r = { id:'x:' + pid + ':' + mk, pid, month:mk, d:{} }; S.maru.push(r); }
+    const r = maruMake(pid, mk, mxTherapist());
     const nx = mxNext(r.d[d] || '', pid, mxDs(mk, d));
     if (nx) r.d[d] = nx; else delete r.d[d];
     if (nx !== '×' && r.why && r.why[d]){ const w = { ...r.why }; delete w[d]; if (Object.keys(w).length) r.why = w; else delete r.why; }
@@ -5000,7 +5121,7 @@ async function mxFromDropbox(){
 function openMaruImport(parsed, fileName){
   if (!parsed || !parsed.rows.length) return alert('〇×表の形が見つかりませんでした。\n（「氏名」の見出しがあり、その下に患者が並んでいる表を探しました）');
   const th = mxTherapist(), doesFor = p => doerDiff(p) && sp(p.doer).startsWith(th);   // ほかの人の表で請求するが、この人が施術する患者
-  const pool = S.patients.filter(p => STAFF || mxIsOf(p, th) || doesFor(p)).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const pool = S.patients.filter(p => STAFF || mxIsOf(p, th, parsed.mk || ui.xmonth) || doesFor(p)).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   const rows = parsed.rows.map(r => { const k = nmKey(r.name), p = pool.find(x => nmKey(x.name) === k), o = p ? null : S.patients.find(x => nmKey(x.name) === k);
     return { ...r, pid:p ? p.id : o ? (sp(o.therapist) ? '__doer:' + o.id : '__th:' + o.id) : STAFF ? '__skip' : '__new', other:o || null }; });
   // 担当が空欄の人は、この表の施術者を担当にする。ほかの人が担当の人は「施術はこの表の人・請求は今の担当のまま」にする（請求の都合で表を移しているため）
@@ -5037,8 +5158,9 @@ function openMaruImport(parsed, fileName){
         if (r.facility && !p.facility) p.facility = r.facility;
         if (setWeek && !p.visitDays.length){ const w = parseWeek(r.week); if (w.length) p.visitDays = w; }
         if (!Object.keys(r.marks).length) return;
-        const ex = S.maru.find(x => x.pid === pid && x.month === mk);
-        if (!ex){ S.maru.push({ id:'x:' + pid + ':' + mk, pid, month:mk, d:{ ...r.marks } }); st.marks++; }
+        if (p.hand && hoIdx(p, mk, th) < 0){ st.kept++; return; }   // その月はこの施術者の担当ではない
+        const ex = maruOf(pid, mk, th);
+        if (!ex){ maruMake(pid, mk, th).d = { ...r.marks }; st.marks++; }
         else if (!Object.keys(ex.d).length){ ex.d = { ...r.marks }; st.marks++; }
         else st.kept++;
       });
@@ -5052,7 +5174,7 @@ function openMaruImport(parsed, fileName){
 // Excel を作る（今までの〇×表と同じ並び：施設名・番号・登録番号・氏名・様・区分・温・部位数・曜日・1〜31日・回数）
 function mxXlsx(mk, who, list){
   const nd = daysIn(mk), r = reiwaY(+mk.slice(0, 4)), m = +mk.slice(5), groups = mxGroups(list);
-  const recs = new Map(S.maru.filter(x => x.month === mk).map(x => [x.pid, x.d]));
+  const recs = new Map(list.map(p => [p.id, (maruOf(p.id, mk, mxTherapist()) || {}).d || {}]));
   const xe = s => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
   const cs = (ref, s, v) => v === '' || v == null ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xe(v)}</t></is></c>`;
   const cn = (ref, s, v) => `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
@@ -5081,10 +5203,10 @@ function mxXlsx(mk, who, list){
     row(gr, cells, 15.75); merges.push(`A${gr}:G${gr}`);
     let runStart = rn, bMerge = false;
     g.ps.forEach((p, i) => {
-      const n = rn++, mx = p.mx || {}, d0 = recs.get(p.id) || {}, vd = new Set(p.visitDays), top = i === 0 || mxFac(g.ps[i - 1]) !== mxFac(p);
-      if (top){ runStart = n; let k = i + 1; while (k < g.ps.length && mxFac(g.ps[k]) === mxFac(p)) k++; const no = mxFacNo(p); bMerge = no !== '-' && no !== '' && g.ps.slice(i, k).every(q => mxFacNo(q) === no); }
+      const n = rn++, mx = p.mx || {}, d0 = recs.get(p.id) || {}, vd = new Set(p.visitDays), top = i === 0 || mxFac(g.ps[i - 1], mk) !== mxFac(p, mk);
+      if (top){ runStart = n; let k = i + 1; while (k < g.ps.length && mxFac(g.ps[k], mk) === mxFac(p, mk)) k++; const no = mxFacNo(p, mk); bMerge = no !== '-' && no !== '' && g.ps.slice(i, k).every(q => mxFacNo(q, mk) === no); }
       const kb = mx.kubun || (p.henkei ? '変' + (p.henkeiParts || '') : ''), ks = /^般/.test(kb) ? 21 : /^変/.test(kb) ? 22 : /^生/.test(kb) ? 23 : 1;
-      const cells = [cs('A' + n, 2, top ? mxFac(p) : ''), cv('B' + n, 1, top || !bMerge ? mxFacNo(p) : ''), cv('C' + n, 1, mxReg(p)), cs('D' + n, 2, mxName(p)), cs('E' + n, 12, '様' + (mx.note || '')),
+      const cells = [cs('A' + n, 2, top ? mxFac(p, mk) : ''), cv('B' + n, 1, top || !bMerge ? mxFacNo(p, mk) : ''), cv('C' + n, 1, mxReg(p)), cs('D' + n, 2, mxName(p)), cs('E' + n, 12, '様' + (mx.note || '')),
         cs('F' + n, ks, kb), cs('G' + n, /温/.test(mx.on || '') ? 24 : 1, mx.on || ''), cv('H' + n, 1, mx.parts || ''), cs('I' + n, 12, mxWeek(p))];
       for (let d = 1; d <= 31; d++){
         if (d > nd){ cells.push(cs(DC(d) + n, 1, '')); continue; }
@@ -5093,8 +5215,8 @@ function mxXlsx(mk, who, list){
       }
       cells.push(cf('AO' + n, 15, mxCountF(`J${n}:AN${n}`), Object.values(d0).filter(isO).length));
       row(n, cells, 19.5); pRows.push(n);
-      const endRun = i === g.ps.length - 1 || mxFac(g.ps[i + 1]) !== mxFac(p);
-      if (endRun && n > runStart && mxFac(p)){ merges.push(`A${runStart}:A${n}`); if (bMerge) merges.push(`B${runStart}:B${n}`); }
+      const endRun = i === g.ps.length - 1 || mxFac(g.ps[i + 1], mk) !== mxFac(p, mk);
+      if (endRun && n > runStart && mxFac(p, mk)){ merges.push(`A${runStart}:A${n}`); if (bMerge) merges.push(`B${runStart}:B${n}`); }
     });
   });
   // 合計の上の空き行（今までの表と同じ。手で書き足すとき用）
@@ -5355,7 +5477,7 @@ const ACT = {
   xKarte: () => karteImport(), xFacNo: () => facNoImport(), dImport: () => doctorImport(), nImport: () => nippoImport(),
   xDbFile: async v => { const x = MXF[+v]; if (!x) return; try { const file = await x.h.getFile(); dlg.close(); mxImportFile(file); } catch(e){ alert('読めませんでした：' + e.message); } },
   pNew: () => openPatient(null),
-  pEdit: v => openPatient(v),
+  pEdit: v => { const p = P.get(v); if (STAFF && p && p.hand && !doerOf(p).startsWith(STAFF)) return toast('引き継いだ方の情報は、今の担当か事務所が直します'); openPatient(v); },
   staffChoose: () => Staff.choose(), staffResume: () => reconnectAll(), staffRun: () => Staff.run().then(() => toast('やりとりしました')), staffBegin: v => Staff.begin(v),
   syncChoose: () => Sync.choose(), syncResume: () => reconnectAll(), syncStop: () => Sync.stop(),
   bkManual: () => AutoBk.manual(), bkRestore: v => AutoBk.restore(v),
