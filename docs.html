@@ -112,7 +112,17 @@ dialog::backdrop{background:rgba(20,30,40,.35)}
 .crow{display:grid;grid-template-columns:24px 64px 1fr auto;gap:6px;align-items:center;margin-bottom:4px}
 .gen{background:#fbfcfe;border:1px solid var(--line);border-radius:8px;padding:8px}
 details.fixed summary{cursor:pointer;color:var(--accent);font-size:13px}
-.prev-scale{transform-origin:top left}
+.prev-scale{transform-origin:top left;cursor:zoom-in}
+.tap-note{margin:12px 0 2px;padding:7px 10px;background:#f4f8ff;border-left:4px solid var(--accent);border-radius:4px;font-weight:700}
+.zoom-note{text-align:center;font-size:12px;color:var(--muted);margin-bottom:6px;position:sticky;left:0}
+#zoomDlg{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border-radius:0;background:#e9ecf0;overflow:hidden}
+#zoomDlg[open]{display:flex;flex-direction:column}
+.zm-h{display:flex;align-items:center;gap:8px;padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top));background:#fff;border-bottom:1px solid var(--line)}
+.zm-h button{min-width:48px;min-height:40px;font-size:16px}
+.zm-h .spacer{flex:1}
+.zm-b{flex:1;min-height:0;overflow:auto;padding:10px;-webkit-overflow-scrolling:touch}
+.zm-p{margin:0 auto}
+.zm-p>div{width:794px;transform-origin:top left;cursor:zoom-in}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:#1f2933;color:#fff;padding:8px 18px;border-radius:999px;opacity:0;transition:.25s;pointer-events:none;z-index:1000}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .sync-box{border-radius:8px;padding:10px 12px;margin:10px 0;font-size:13px}
@@ -506,6 +516,7 @@ addEventListener('DOMContentLoaded', () => { const m = document.getElementById('
 </header>
 <main id="main"></main>
 <dialog id="dlg"></dialog>
+<dialog id="zoomDlg"></dialog>
 <div id="toast"></div>
 <div id="printArea"></div>
 <script>
@@ -1501,6 +1512,8 @@ function genYosu(a){
   return core.join('').replace(/、、/g, '、');
 }
 // 「今月のご様子」がまだの日報（ケアマネに提出する人）：文章が空、または出来事が入っていない
+// 出来事が空か「特になし」だけ（本人 2026-12-19：必須。「特になし」ですませない）
+const yosuNone = v => /^(特に)?(なし|無し|ない|無い|なかった|変わりなし|変わりない|変わりはない|変化なし|何もない|何もなし)?(です)?$/.test(String(v || '').replace(/[\s　。、.,・ー－-]/g, ''));
 const yosuMiss = n => n.caremane && (!String(n.yosu || '').trim() || !!(n.ans && !n.ans.old && !String(n.ans.event || '').trim()));
 
 /* ================= 医師向け報告書「患者の状態・経過」の文章を作る ================= */
@@ -3809,14 +3822,14 @@ let W = null;   // 作成中の書類 { kind, p, rec, ans, queue }
 const WIZ_SC = ['.dlg-b', '.wiz-q', '.wiz-prev'];
 function wizShell(title, qHTML, footer){
   const key = W.kind + ':' + W.rec.id, at = dlg.open && W.drawn === key ? [dlg.scrollTop, ...WIZ_SC.map(s => (dlg.querySelector(s) || {}).scrollTop || 0)] : null;
-  openDialog(title, `<div class="wiz"><div class="wiz-q">${qHTML}</div><div class="wiz-prev"><div class="prev-scale" id="prevBox"></div></div></div>`, footer);
+  openDialog(title, `<div class="wiz"><div class="wiz-q">${qHTML}</div><div class="wiz-prev"><div class="zoom-note">🔍 タップで拡大</div><div class="prev-scale" id="prevBox"></div></div></div>`, footer);
   sizePreview(); W.drawn = key;
   if (at){ dlg.scrollTop = at[0]; WIZ_SC.forEach((s, i) => { const e = dlg.querySelector(s); if (e) e.scrollTop = at[i + 1]; }); }
   else { dlg.scrollTop = 0; }
 }
 function sizePreview(){
   const box = $('#prevBox'); if (!box) return;
-  const wrap = box.parentElement, wiz = wrap.parentElement, h = wrap.clientHeight - 20;
+  const wrap = box.parentElement, wiz = wrap.parentElement, h = wrap.clientHeight - 50;   // 余白と「タップで拡大」の分
   const scale = Math.max(.25, Math.min(.62, h / 1123, (wiz.clientWidth - 456 - 20) / 794));
   box.style.transform = `scale(${scale})`; wrap.style.width = (794 * scale + 20) + 'px';
   box.style.height = (1123 * scale) + 'px';
@@ -3828,6 +3841,25 @@ function refreshPreview(){
   const go = () => fitAll(box);
   if (img && !img.complete) img.onload = go; go();
 }
+// 書類の画像（個人日報・医師向け報告書）をタップすると、画面いっぱいに拡大する。＋−で大きさを変え、指やホイールでずらして見る。書類をもう一度タップすると 大きく⇔全体
+function openZoom(html){
+  const z = $('#zoomDlg');
+  z.innerHTML = '<div class="zm-h"><button type="button" data-zm="-" title="小さく">−</button><button type="button" data-zm="+" title="大きく">＋</button><button type="button" data-zm="fit">全体</button><span class="spacer"></span><button type="button" class="primary" data-zm="x">✕ 閉じる</button></div><div class="zm-b"><div class="zm-p"><div></div></div></div>';
+  const b = z.querySelector('.zm-b'), p = z.querySelector('.zm-p'), d = p.firstChild; d.innerHTML = html; z.showModal();
+  const fitW = () => (b.clientWidth - 20) / 794, fitAllS = () => Math.min(fitW(), (b.clientHeight - 20) / 1123);
+  let sc = 1;
+  const set = (n, cx, cy) => { n = Math.max(.25, Math.min(3, n)); const r = p.getBoundingClientRect(), v = b.getBoundingClientRect();   // 押した所が画面のまん中に来るようにする
+    const x = ((cx ?? v.left + v.width / 2) - r.left) / sc, y = ((cy ?? v.top + v.height / 2) - r.top) / sc; sc = n;
+    d.style.transform = 'scale(' + sc + ')'; p.style.width = 794 * sc + 'px'; p.style.height = 1123 * sc + 'px';
+    b.scrollLeft = p.offsetLeft - b.offsetLeft + x * sc - b.clientWidth / 2; b.scrollTop = p.offsetTop - b.offsetTop + y * sc - b.clientHeight / 2; };
+  const big = () => Math.max(1, Math.min(1.5, fitW()));
+  const img = d.querySelector('img'), go = () => fitAll(d); if (img && !img.complete) img.onload = go; go();
+  sc = 1; set(big()); b.scrollLeft = 0; b.scrollTop = 0;
+  z.querySelectorAll('[data-zm]').forEach(e => e.onclick = () => { const k = e.dataset.zm; if (k === 'x') z.close(); else set(k === '+' ? sc * 1.25 : k === '-' ? sc / 1.25 : fitAllS()); });
+  d.onclick = e => set(sc > fitAllS() * 1.05 ? fitAllS() : big(), e.clientX, e.clientY);
+  z.onclose = () => { if (!z.open) z.innerHTML = ''; };
+}
+dlg.addEventListener('click', e => { const b = e.target.closest('.prev-scale'); if (b && b.firstElementChild && !e.target.closest('button,a,input')) openZoom(b.innerHTML); });
 const chipRow = (group, opts, sel, multi) => `<div class="chips" data-group="${group}" ${multi ? 'data-multi="1"' : ''}>${opts.map(([v, lb]) => `<button type="button" class="chip ${(multi ? (sel || []).includes(v) : sel === v) ? 'on' : ''}" data-v="${esc(v)}">${esc(lb)}</button>`).join('')}</div>`;
 function bindChips(onChange){
   dlg.querySelectorAll('.chips[data-group]').forEach(row => row.querySelectorAll('.chip').forEach(c => c.onclick = () => {
@@ -3861,8 +3893,9 @@ function openNippo(pid, queue){
 function yosuQuestions(a){
   const row = key => `<div class="q-sub">${Y[key].label}<span class="hint">（任意）</span></div>${chipRow(key, Object.entries(Y[key].opts).map(([k, o]) => [k, o[0]]), a[key], Y[key].multi)}`;
   return `<div class="q-sub"><b>今月の出来事</b> ${a.old ? '<span class="hint">（任意）</span>' : '<span class="tag ng">必須</span>'}</div><input type="text" data-ans="event" value="${esc(a.event)}" placeholder="例）施設のイベントを見に行った／息子が面会に来た／風邪をひいた" style="width:100%">
-    <div class="hint">短いことばで大丈夫です。文章の形に整えて入れます。なければ「特になし」と書いてください。</div>
-    ${row('body')}${row('part')}${row('voice')}${row('mood')}${row('meal')}${row('health')}${row('will')}
+    <div class="hint">短いことばで大丈夫です。文章の形に整えて入れます。</div>
+    <div class="tap-note">下記は、当てはまる場合はタップしてください。</div>
+    ${row('part')}${row('body')}${row('voice')}${row('mood')}${row('meal')}${row('health')}${row('will')}
     <div class="q-sub">そのほか書きたいこと<span class="hint">（任意・前後に合わせて文章に整えます）</span></div><input type="text" data-ans="free" value="${esc(a.free)}" placeholder="例）夜よく眠れている／膝のサポーターを使い始めた" style="width:100%">
     ${row('close')}`;
 }
@@ -3948,7 +3981,7 @@ function bindNippoWiz(){
   $('#w_editP').onclick = () => { const q = W.queue; saveNippo(true); openPatient(p.id); void q; };
   if ($('#w_del')) $('#w_del').onclick = () => { if (!confirm(`${p.name} さんの${monthLabel(mk)}の日報を削除しますか？`)) return; commit(() => { S.nippo = S.nippo.filter(n => n.id !== rec.id); }, '削除しました'); dlg.close(); };
   const save = () => {
-    if (rec.caremane && !rec.ans.old && !String(rec.ans.event || '').trim()){ alert('「今月の出来事」を入れてください。\n（なければ「特になし」と書いてください）'); const e = dlg.querySelector('[data-ans="event"]'); if (e){ e.scrollIntoView({ block:'center' }); e.focus({ preventScroll:true }); } return false; }
+    if (rec.caremane && !rec.ans.old && yosuNone(rec.ans.event)){ alert(String(rec.ans.event || '').trim() ? '「今月の出来事」には、「なし」ではなく、今月あったことを書いてください。\n（例：施設の行事に参加した／ご家族が面会に来た）' : '「今月の出来事」を入れてください。'); const e = dlg.querySelector('[data-ans="event"]'); if (e){ e.scrollIntoView({ block:'center' }); e.focus({ preventScroll:true }); } return false; }
     const nc = rec.comments.slice(0, W.rows).filter(x => String(x || '').trim()).length, miss = [rec.days.length < W.rows ? `施術日が${rec.days.length}日（${W.rows}日中）` : '', nc < W.rows ? `コメントが${nc}つ（${W.rows}つ中）` : ''].filter(Boolean);
     if (miss.length && !confirm(`${miss.join('、')}しか選ばれていません。このまま保存しますか？`)) return false;
     saveNippo(); return true;
