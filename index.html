@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- 外からの読み込みは一切しない。通信は Dropbox だけ（患者データは スマホ ⇔ Dropbox の間だけを通る） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="セリオ">
+<meta name="theme-color" content="#1f6f5c">
+<title>セリオ（スマホ）</title>
+<style>
+:root{ --accent:#1f6f5c; --accent2:#e8f3ef; --line:#dde3e1; --mut:#667; --warn:#b4541a; --off:#9aa; --bg:#f4f6f5; }
+*{ box-sizing:border-box; }
+html,body{ margin:0; background:var(--bg); color:#1d2321; font:17px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; -webkit-text-size-adjust:100%; }
+button,input,select{ font:inherit; }
+header{ position:sticky; top:0; z-index:5; background:var(--accent); color:#fff; padding:calc(env(safe-area-inset-top) + 8px) 14px 8px; display:flex; align-items:center; gap:10px; }
+header h1{ font-size:18px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+header .st{ font-size:13px; opacity:.9; }
+header button{ background:rgba(255,255,255,.18); color:#fff; border:0; border-radius:8px; padding:6px 10px; font-size:15px; }
+main{ padding:12px 12px calc(84px + env(safe-area-inset-bottom)); max-width:640px; margin:0 auto; }
+.line-b{display:block;width:100%;box-sizing:border-box;text-align:center;text-decoration:none;background:#06c755!important;border-color:#06c755!important;color:#fff!important;font-weight:bold}
+.ltx{white-space:pre-wrap;background:#f4f6f8;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:17px;line-height:1.6}
+nav.tabs{ position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+nav.tabs button{ flex:1; border:0; background:none; padding:9px 0 8px; font-size:13px; color:var(--mut); display:flex; flex-direction:column; align-items:center; gap:2px; }
+nav.tabs button b{ font-size:22px; font-weight:normal; line-height:1.1; }
+nav.tabs button.on{ color:var(--accent); font-weight:bold; }
+.card{ background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
+.hint{ color:var(--mut); font-size:14px; }
+.btn{ display:inline-block; border:1px solid var(--line); background:#fff; border-radius:10px; padding:10px 14px; font-size:16px; color:#1d2321; }
+.btn.primary{ background:var(--accent); border-color:var(--accent); color:#fff; font-weight:bold; }
+.btn.big{ width:100%; padding:14px; font-size:18px; }
+.btn.small{ padding:6px 10px; font-size:14px; }
+.btn.danger{ color:#b00020; border-color:#e7b9c0; }
+.btn:disabled{ opacity:.5; }
+.banner{ border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:16px; }
+.banner.warn{ background:#fff3e6; border:1px solid #f0c9a6; color:#7a3a0c; }
+.banner.info{ background:var(--accent2); border:1px solid #bfdcd2; }
+.banner.closed{ background:#fdeaea; border:1px solid #f1bcbc; color:#8a1c1c; font-weight:bold; }
+/* 予定 */
+.daynav{ display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.daynav .d{ flex:1; text-align:center; font-size:20px; font-weight:bold; }
+.daynav .d small{ display:block; font-size:13px; font-weight:normal; color:var(--mut); }
+.daynav button{ width:48px; height:44px; border:1px solid var(--line); background:#fff; border-radius:10px; font-size:20px; }
+.week{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-bottom:12px; }
+.week button{ border:1px solid var(--line); background:#fff; border-radius:10px; padding:5px 0; font-size:13px; color:var(--mut); line-height:1.25; }
+.week button b{ display:block; font-size:17px; color:#1d2321; }
+.week button.sel{ background:var(--accent); border-color:var(--accent); color:#fff; }
+.week button.sel b{ color:#fff; }
+.week button.today{ outline:2px solid #f0b429; outline-offset:-2px; }
+.week button .n{ display:block; font-size:11px; }
+.week button.sun b{ color:#c0392b; } .week button.sat b{ color:#2961b8; }
+.week button.sel.sun b,.week button.sel.sat b{ color:#fff; }
+.v{ display:flex; gap:12px; background:#fff; border:1px solid var(--line); border-left:5px solid var(--accent); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+.v .t{ width:84px; flex:none; text-align:center; background:var(--accent2); border-radius:8px; padding:6px 0; align-self:flex-start; font-variant-numeric:tabular-nums; }
+.v .t b{ display:block; font-size:24px; line-height:1.1; color:var(--accent); letter-spacing:.5px; }
+.v .t small{ display:block; font-size:14px; color:#3d4a46; margin-top:2px; }
+.v.off .t{ background:#e4e8e7; } .v.off .t b{ color:var(--off); }
+.v.sub .t{ background:#fff1c7; } .v.sub .t b{ color:#7a5600; }
+.v .nm{ font-size:19px; font-weight:bold; }
+.v .fac{ font-size:14px; color:var(--mut); }
+.v .note{ font-size:14px; color:#5a4a00; background:#fff8dc; border-radius:6px; padding:2px 6px; margin-top:3px; display:inline-block; }
+.v.off{ border-left-color:var(--off); background:#f1f3f2; color:var(--off); }
+.v.off .nm{ text-decoration:line-through; }
+.v.sub{ border-left-color:#f0b429; }
+.tag{ display:inline-block; font-size:13px; border-radius:6px; padding:1px 7px; margin-left:6px; vertical-align:2px; font-weight:bold; }
+.tag.off{ background:#e4e8e7; color:#566; }
+.tag.sub{ background:#fff1c7; color:#7a5600; }
+.tag.ok{ background:#e3f4ea; color:#1d6b3a; }
+.tag.wait{ background:#fff1c7; color:#7a5600; }
+.tag.warn{ background:#fde6e6; color:#9b1c1c; }
+.empty{ text-align:center; color:var(--mut); padding:26px 0; }
+.v{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.v:active{filter:brightness(.97)}
+.v .mk{margin-left:auto;align-self:center;flex:none;text-align:center;min-width:48px}
+.v .mk b{display:block;font-size:28px;line-height:1}
+.v .mk.o b{color:#1d6b3a} .v .mk.x b{color:#c0392b}
+.v .mk small{display:block;font-size:12px;color:#9b1c1c;margin-top:2px;white-space:nowrap}
+.v .qk{margin-left:auto;align-self:center;flex:none;display:flex;gap:6px}
+.v .qk button{width:50px;min-height:50px;border-radius:12px;border:2px solid #d6dedb;background:#fff;color:#b3bfbb;font-size:26px;font-weight:bold;line-height:1;padding:4px 0;font-family:inherit}
+.v .qk button small{display:block;font-size:11px;font-weight:normal;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v .qk .qo.on{color:#fff;background:#1d6b3a;border-color:#1d6b3a}
+.v .qk .qx.on{color:#fff;background:#c0392b;border-color:#c0392b}
+.v .qk .qx.on small{color:#fff}
+.v .mk.none{color:#b3bfbb;font-size:14px;border:1px dashed #c9d3cf;border-radius:8px;padding:8px 4px}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:30}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;background:#fff;border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto;box-shadow:0 -6px 24px rgba(0,0,0,.15);max-width:640px;margin:0 auto}
+.sheet h3{margin:0 0 2px;font-size:21px}
+.mkbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.mkbtns button{font-size:34px;font-weight:bold;padding:14px 0 10px;border-radius:14px;border:2px solid var(--line);background:#fff;line-height:1.1}
+.mkbtns button small{display:block;font-size:14px;font-weight:normal;margin-top:4px;color:#1d2321}
+.mkbtns .o{color:#1d6b3a;border-color:#9fd6aa;background:#eef9f0}
+.mkbtns .sp{color:#7a2fa0;border-color:#d3b3e6;background:#f8f0fc;font-size:26px}
+.mkbtns .x{color:#c0392b;border-color:#f1bcbc;background:#fdeeee}
+.mkbtns button.on{outline:3px solid #1d2321;outline-offset:1px}
+.why button{display:block;width:100%;text-align:left;padding:13px 14px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:17px;color:#1d2321}
+.why button.on{border-color:#c0392b;background:#fdeeee;font-weight:bold}
+.per{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 12px}
+.per button{padding:13px 0;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:16px;color:#1d2321}
+#toast{ position:fixed; left:50%; bottom:calc(92px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#1d2321; color:#fff; padding:10px 16px; border-radius:10px; font-size:15px; z-index:20; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90%; }
+#toast.show{ opacity:.95; }
+.center{ text-align:center; padding:30px 10px; }
+.spin{ display:inline-block; width:26px; height:26px; border:3px solid #cfe0da; border-top-color:var(--accent); border-radius:50%; animation:sp 1s linear infinite; }
+@keyframes sp{ to{ transform:rotate(360deg); } }
+/* 同意書の写真 */
+.dv{position:fixed;inset:0;z-index:60;background:#111;display:flex;flex-direction:column}
+.dv-bar{display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;background:#1d2321;color:#fff}
+.dv-bar b{flex:1;font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dv-bar button{background:#fff;color:#1d2321;border:0;border-radius:8px;padding:8px 11px;font-size:15px}
+.dv-files{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;background:#2b3330}
+.dv-files button{flex:none;background:#3c4642;color:#fff;border:1px solid #56625d;border-radius:999px;padding:6px 12px;font-size:14px}
+.dv-files button.on{background:#fff;color:#1d2321;font-weight:bold}
+.dv-area{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#111}
+.dv-area img{display:block;max-width:none;margin:0 auto}
+.dv-msg{color:#fff;text-align:center;padding:40px 20px;font-size:16px;line-height:1.7}
+</style>
+</head>
+<body>
+<header><h1 id="ttl">セリオ</h1><span class="st" id="st"></span><button id="reload" style="display:none" aria-label="読み直す">↻</button></header>
+<main id="app"><div class="center"><span class="spin"></span></div></main>
+<nav class="tabs" id="tabs" style="display:none">
+  <button data-tab="plan"><b>📅</b>予定</button>
+  <button data-tab="docs"><b>📝</b>書類</button>
+  <button data-tab="doui"><b>📄</b>同意書<i id="dnBadge"></i></button>
+  <button data-tab="set"><b>⚙</b>設定</button>
+</nav>
+<div id="toast"></div>
+<script>
+'use strict';
+/* ================================================================
+   セリオ 施術者用（スマホ）
+   ・パソコン版と同じ Dropbox のファイルを、スマホから直接読み書きする
+     （その施術者のフォルダ：（セリオ）⇔番号名前\■セリオアプリ\システム用（さわらない）\…）
+   ・予定（ルート表データ.json）は見るだけ。予定を押すと〇×表に〇×をつける（書類データ.json の maru。×の理由は why）
+   ・書類（〇×表・日報・報告書・委託費・集金と回収の表・休みの連絡）は docs.html（パソコン版の施術者用と同じ物）
+   ・このページ自体には患者データを入れない。ログインした人の Dropbox から読む
+   ================================================================ */
+const DBX_APP_KEY = 'l07db9qxvdfuly5';   // Dropbox に登録したアプリの「App key」（秘密ではない）
+const FOLDER_RE = /^（セリオ）⇔(\d+)\s*(.+)$/, APP_DIR = '■セリオアプリ', SYS = 'システム用（さわらない）';
+const OFFICE_RE = /^（セリオ）■事務/, OFFICE_DIR = '■セリオ事務所アプリ', isOffice = p => String(p || '').endsWith('/' + OFFICE_DIR);
+const toRoute = () => { location.replace('route.html'); };
+const ROUTE_FILE = `/${SYS}/ルート表/ルート表データ.json`, DOCS_FILE = `/${SYS}/書類作成/書類データ.json`;
+const K = { auth:'serio-m-auth', pkce:'serio-m-pkce', cfg:'serio-m-cfg', cache:'serio-m-cache', mock:'serio-m-mock' };
+const TEST = location.hash === '#test' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // 試し用（このPCの中だけ）
+const REDIRECT = location.origin + location.pathname;
+
+/* ---------- 小物 ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const p2 = n => String(n).padStart(2, '0');
+const dstr = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const todayStr = () => dstr(new Date());
+const dt = ds => new Date(ds + 'T00:00');
+const addDays = (ds, n) => { const d = dt(ds); d.setDate(d.getDate() + n); return dstr(d); };
+const WD = '日月火水木金土';
+const wdIx = ds => (dt(ds).getDay() + 6) % 7;   // 0=月 … 6=日（ルート表の day と同じ）
+const md = ds => `${+ds.slice(5, 7)}/${+ds.slice(8, 10)}`;
+const mdw = ds => ds ? `${md(ds)}(${WD[dt(ds).getDay()]})` : '';
+const fmt = m => Math.floor(m / 60) + ':' + p2(m % 60);
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const jget = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch(e){ return null; } };
+const jset = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2600); }
+
+/* ---------- Dropbox ---------- */
+/*DBX-START*/
+// （この区切りの中は、書類作成のページ docs.html にもそのまま入る。K・jget・jset・sleep・DBX_APP_KEY を使う）
+// Dropbox-API-Arg ヘッダーは ASCII だけ（日本語は \uXXXX にする）
+const hdr = o => JSON.stringify(o).replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+class NeedLogin extends Error {}
+function dbxErr(status, body){
+  const s = typeof body === 'string' ? body : (body && body.error_summary) || '';
+  const e = new Error(status === 0 ? '電波が届いていないようです' : `Dropbox とのやりとりで問題がありました（${status} ${s}）`); e.status = status; e.summary = s; return e;
+}
+async function net(url, opt){ try { return await fetch(url, opt); } catch(e){ throw dbxErr(0, ''); } }
+const auth = () => jget(K.auth) || {};
+// ファイル・フォルダの情報（Dropbox の形 → このアプリの形）
+const dbxMeta = m => ({ tag:m['.tag'], name:m.name, path:m.path_display, rev:m.rev, size:m.size || 0, mod:m.server_modified || '' });
+const Dbx = {
+  async token(){ const a = auth(); if (a.access && a.exp > Date.now() + 60000) return a.access; return this.refresh(); },
+  async refresh(){
+    const a = auth(); if (!a.refresh) throw new NeedLogin();
+    const r = await net('https://api.dropboxapi.com/oauth2/token', { method:'POST', body:new URLSearchParams({ grant_type:'refresh_token', refresh_token:a.refresh, client_id:DBX_APP_KEY }) });
+    if (!r.ok){ if (r.status === 400 || r.status === 401){ localStorage.removeItem(K.auth); throw new NeedLogin(); } throw dbxErr(r.status, await r.text()); }
+    const j = await r.json(); jset(K.auth, { ...a, access:j.access_token, exp:Date.now() + j.expires_in * 1000 }); return j.access_token;
+  },
+  async call(url, opt, again = true){
+    const t = await this.token();
+    const r = await net(url, { ...opt, headers:{ ...(opt.headers || {}), Authorization:'Bearer ' + t } });
+    if (r.status === 401 && again){ jset(K.auth, { ...auth(), exp:0 }); return this.call(url, opt, false); }
+    if (r.status === 429 && again){ await sleep(3000); return this.call(url, opt, false); }
+    return r;
+  },
+  async rpc(ep, arg){
+    const r = await this.call('https://api.dropboxapi.com/2/' + ep, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(arg) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw dbxErr(r.status, j); return j;
+  },
+  async list(path){
+    let j = await this.rpc('files/list_folder', { path }); const out = [...j.entries];
+    while (j.has_more){ j = await this.rpc('files/list_folder/continue', { cursor:j.cursor }); out.push(...j.entries); }
+    return out.map(dbxMeta);
+  },
+  async meta(path){ try { return dbxMeta(await this.rpc('files/get_metadata', { path })); } catch(e){ if (/not_found/.test(e.summary || '')) return null; throw e; } },
+  async mkdir(path){ try { await this.rpc('files/create_folder_v2', { path, autorename:false }); } catch(e){ if (!/conflict/.test(e.summary || '')) throw e; } },
+  async del(path){ try { await this.rpc('files/delete_v2', { path }); } catch(e){ if (!/not_found/.test(e.summary || '')) throw e; } },
+  async search(name){
+    const j = await this.rpc('files/search_v2', { query:name, options:{ filename_only:true, max_results:50 } });
+    return (j.matches || []).map(m => m.metadata && m.metadata.metadata).filter(m => m && m['.tag'] === 'folder' && m.name === name).map(m => m.path_display);
+  },
+  async get(path){
+    const r = await this.call('https://content.dropboxapi.com/2/files/download', { method:'POST', headers:{ 'Dropbox-API-Arg':hdr({ path }) } });
+    if (r.status === 409){ const j = await r.json().catch(() => ({})); if (/not_found/.test(j.error_summary || '')) return null; throw dbxErr(409, j); }
+    if (!r.ok) throw dbxErr(r.status, await r.text());
+    const m = JSON.parse(r.headers.get('Dropbox-API-Result') || '{}');
+    return { text:await r.text(), rev:m.rev, meta:m.rev ? dbxMeta({ '.tag':'file', ...m }) : null };
+  },
+  // rev を付けて書く＝読んだ後にほかで書き換えられていたら書かない（e.conflict）。overwrite＝そのまま上書き
+  async put(path, body, rev, overwrite){
+    const mode = overwrite ? { '.tag':'overwrite' } : rev ? { '.tag':'update', update:rev } : { '.tag':'add' };
+    const r = await this.call('https://content.dropboxapi.com/2/files/upload', { method:'POST',
+      headers:{ 'Dropbox-API-Arg':hdr({ path, mode, autorename:false, mute:true }), 'Content-Type':'application/octet-stream' }, body:body instanceof Blob ? body : new Blob([body]) });
+    if (r.status === 409){ const j = await r.json().catch(() => ({})); if (/conflict/.test(j.error_summary || '')){ const e = new Error('conflict'); e.conflict = true; throw e; } throw dbxErr(409, j); }
+    if (!r.ok) throw dbxErr(r.status, await r.text());
+    const m = dbxMeta({ '.tag':'file', ...(await r.json()) }); return m;
+  },
+  async revoke(){ try { const a = auth(); if (a.access) await fetch('https://api.dropboxapi.com/2/auth/token/revoke', { method:'POST', headers:{ Authorization:'Bearer ' + a.access } }); } catch(e){} },
+};
+// 試し用：Dropbox の代わりに、このPCのブラウザの中に置いたファイルを使う（localhost のときだけ）
+const Mock = {
+  files(){ return jget(K.mock) || {}; },
+  dirs(){ return jget(K.mock + '-dirs') || []; },
+  isDir(path){ return this.dirs().includes(path) || Object.keys(this.files()).some(p => p.startsWith(path + '/')); },
+  m(path, x){ return { tag:'file', name:path.split('/').pop(), path, rev:x.rev, size:(x.text || '').length, mod:x.mod || '2026-12-01T00:00:00Z' }; },
+  async token(){ return 't'; },
+  async list(path){ await sleep(40); const f = this.files(), pre = path === '' ? '/' : path + '/', seen = new Map();
+    for (const p of [...Object.keys(f), ...this.dirs().map(d => d + '/')]) if (p.startsWith(pre)){ const rest = p.slice(pre.length), i = rest.indexOf('/'); if (!rest) continue; const nm = i < 0 ? rest : rest.slice(0, i); seen.set(nm, i < 0 ? 'file' : 'folder'); }
+    if (path !== '' && !this.isDir(path)) throw dbxErr(409, 'path/not_found');
+    return [...seen].map(([name, tag]) => tag === 'file' ? this.m(pre + name, f[pre + name]) : { tag, name, path:pre + name }); },
+  async meta(path){ await sleep(30); const x = this.files()[path]; if (x) return this.m(path, x); return this.isDir(path) ? { tag:'folder', name:path.split('/').pop(), path } : null; },
+  async mkdir(path){ const d = this.dirs(); if (!d.includes(path)){ d.push(path); jset(K.mock + '-dirs', d); } },
+  async del(path){ const f = this.files(); for (const p of Object.keys(f)) if (p === path || p.startsWith(path + '/')) delete f[p]; jset(K.mock, f); jset(K.mock + '-dirs', this.dirs().filter(d => d !== path && !d.startsWith(path + '/'))); },
+  async search(){ return []; },
+  async get(path){ await sleep(120); const x = this.files()[path]; return x ? { text:x.text, rev:x.rev, meta:this.m(path, x) } : null; },
+  async put(path, body, rev, overwrite){ await sleep(120); const f = this.files(), x = f[path];
+    if (!overwrite && (rev ? !x || x.rev !== rev : !!x)){ const e = new Error('conflict'); e.conflict = true; throw e; }
+    const text = typeof body === 'string' ? body : await body.text();
+    const nr = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); f[path] = { text, rev:nr, mod:new Date().toISOString().slice(0, 19) + 'Z' }; jset(K.mock, f); return this.m(path, f[path]); },
+  async revoke(){},
+};
+/*DBX-END*/
+const B = TEST ? Mock : Dbx;
+
+/* ---------- ログイン（PKCE：パスワードはこのページを通らない。Dropbox の画面で入れる） ---------- */
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+// iPhone のホーム画面のアイコンから開いたとき：Dropbox は別の窓（Safari）で開くため、ふつうのやり方ではログインがアイコンの方に残らない
+// （本人 2026-12-17「毎回起動時にドロップボックスでログインと出ないようにしたい」）
+// → Dropbox に「コード」を出してもらい、それをこの画面に貼り付けてログインする（1回だけ。そのあとはアイコンの方に残る）
+const IOS_APP = navigator.standalone === true;
+async function loginByCode(){
+  const v = rand(48), ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  ui.authUrl = 'https://www.dropbox.com/oauth2/authorize?' + new URLSearchParams({ client_id:DBX_APP_KEY, response_type:'code', code_challenge:ch, code_challenge_method:'S256', token_access_type:'offline' });
+  jset(K.pkce, { v, code:true, url:ui.authUrl, at:Date.now() });
+  ui.phase = 'code'; ui.msg = ''; render();
+}
+async function finishCode(code){
+  code = String(code || '').trim(); if (!code) return toast('コードを貼り付けてください');
+  const pk = jget(K.pkce) || {}; if (!pk.v || !pk.code){ ui.phase = 'login'; ui.msg = 'もう一度「Dropboxでログイン」を押してください'; return render(); }
+  const r = await net('https://api.dropboxapi.com/oauth2/token', { method:'POST', body:new URLSearchParams({ grant_type:'authorization_code', code, client_id:DBX_APP_KEY, code_verifier:pk.v }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok){ ui.msg = 'ログインできませんでした。コードが正しいか確かめるか、「① Dropboxを開く」からやり直してください（' + (j.error_description || j.error || r.status) + '）'; return render(); }
+  localStorage.removeItem(K.pkce);
+  jset(K.auth, { refresh:j.refresh_token, access:j.access_token, exp:Date.now() + j.expires_in * 1000 });
+  ui.phase = 'start'; ui.msg = ''; start();
+}
+async function login(){
+  if (IOS_APP && !TEST) return loginByCode();
+  const v = rand(48), st = rand(16);
+  const ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  jset(K.pkce, { v, st });
+  location.href = 'https://www.dropbox.com/oauth2/authorize?' + new URLSearchParams({ client_id:DBX_APP_KEY, response_type:'code', code_challenge:ch,
+    code_challenge_method:'S256', redirect_uri:REDIRECT, token_access_type:'offline', state:st });
+}
+async function finishLogin(){
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code') && !q.has('error')) return;
+  history.replaceState(null, '', REDIRECT);
+  const pk = jget(K.pkce) || {}; localStorage.removeItem(K.pkce);
+  if (q.get('error')) throw new Error('ログインが取り消されました。もう一度「Dropboxでログイン」を押してください');
+  if (!pk.v || q.get('state') !== pk.st) throw new Error('ログインの確認ができませんでした。もう一度「Dropboxでログイン」を押してください');
+  const r = await net('https://api.dropboxapi.com/oauth2/token', { method:'POST', body:new URLSearchParams({ grant_type:'authorization_code', code:q.get('code'),
+    client_id:DBX_APP_KEY, code_verifier:pk.v, redirect_uri:REDIRECT }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('ログインできませんでした（' + (j.error_description || j.error || r.status) + '）');
+  jset(K.auth, { refresh:j.refresh_token, access:j.access_token, exp:Date.now() + j.expires_in * 1000 });
+}
+
+/* ---------- データ ---------- */
+// スマホに残すのは、予定と〇×に使う分だけ（日報・報告書・生年月日などは持たない。書類のページは別に持つ）
+function slimRoute(d){
+  const me = d.meta.staff;
+  return { me, sentAt:d.meta.sentAt || 0,
+    patients:(d.patients || []).map(p => ({ id:p.id, name:p.name, yobi:p.yobi || '', facility:p.facility, status:p.status || '', fin:(p.fin && p.fin.date) || '' })),
+    visits:(d.visits || []).filter(v => v.therapist === me).map(v => ({ patientId:v.patientId, day:v.day, start:v.start, end:v.end, note:v.note || '' })),
+    offs:(d.offs || []).filter(o => !o.therapist || o.therapist === me) };
+}
+function slimDocs(d){
+  const me = d.meta.staff, ps = (d.patients || []).filter(p => p.active !== false), ids = new Set(ps.map(p => p.id)), from = addDays(todayStr(), -70).slice(0, 7);
+  return { me, patients:ps.map(p => ({ id:p.id, name:p.name, facility:p.facility || '', routeId:p.routeId || '', end:(p.end && p.end.date) || '' })),
+    maru:(d.maru || []).filter(r => ids.has(r.pid) && r.month >= from).map(r => ({ pid:r.pid, month:r.month, d:r.d || {}, why:r.why || {} })),
+    doui:(d.douiMine || []).filter(x => ids.has(x.pid)),   // 新しく届いた同意書のお知らせ
+    subm:(d.subm || []).filter(x => x.on && x.th === me).map(x => x.month) };   // 提出済みの月（〇×は直せない）
+}
+let cfg = jget(K.cfg) || {}, data = jget(K.cache) || null, busy = false;
+const ui = { tab:'plan', day:todayStr(), of:null, phase:'start', msg:'', choices:null };
+const save = () => jset(K.cache, data);
+
+async function findFolders(){
+  const out = [];
+  const root = await B.list('');
+  let cands = root.filter(e => e.tag === 'folder' && FOLDER_RE.test(e.name)).map(e => e.path + '/' + APP_DIR);
+  if (!cands.length) cands = await B.search(APP_DIR).catch(() => []);
+  for (const c of cands){
+    try { const l = await B.list(c + '/' + SYS); if (l.some(e => e.name === '書類作成' || e.name === 'ルート表')) out.push(c); } catch(e){}
+  }
+  // 事務所スタッフ：「（セリオ）■事務　」が見えるアカウントなら、事務所のルート表を見るだけのページ（route.html）も選べる
+  for (const e of root.filter(e => e.tag === 'folder' && OFFICE_RE.test(e.name))){
+    const c = e.path + '/' + OFFICE_DIR;
+    try { const l = await B.list(c + '/' + SYS + '/ルート表'); if (l.some(x => x.name === 'ルート表データ.json')) out.unshift(c); } catch(err){}
+  }
+  return out;
+}
+async function readJSON(path){
+  const f = await B.get(cfg.base + path); if (!f) return null;
+  let d; try { d = JSON.parse(f.text); } catch(e){ throw new Error('データが読めませんでした。少し待ってから ↻ を押してください'); }
+  if (!d.meta || d.meta.role !== 'staff') throw new Error('このフォルダは施術者用ではありません。事務所に連絡してください');
+  return { d, rev:f.rev };
+}
+async function loadAll(quiet){
+  if (busy) return; busy = true; setSt('読み込み中…');
+  try {
+    const [r, d] = await Promise.all([readJSON(ROUTE_FILE), readJSON(DOCS_FILE)]);
+    if (!r && !d) throw new Error('予定も書類もまだ届いていません。事務所に連絡してください');
+    data = { at:Date.now(), route:r ? slimRoute(r.d) : null, docs:d ? slimDocs(d.d) : null };
+    save(); ui.phase = 'ready'; if (!quiet) toast('最新にしました');
+    const st = meName(); if (st && (cfg.staff !== st || !!cfg.test !== TEST)){ cfg = { ...cfg, staff:st, test:TEST }; jset(K.cfg, cfg); }
+  } catch(e){
+    if (e instanceof NeedLogin){ ui.phase = 'login'; }
+    else if (data){ toast(e.message); } else { ui.phase = 'error'; ui.msg = e.message; }
+  } finally { busy = false; render(); }
+}
+// 書類データ.json を読み直して、〇×だけを変えて書く（ほかで同時に書き換えられていたらやり直す）
+async function editDocs(op){
+  for (let i = 0; i < 5; i++){
+    const f = await readJSON(DOCS_FILE);
+    if (!f) throw new Error('書類のデータが見つかりません。事務所に連絡してください');
+    const d = f.d; d.maru ||= []; d.deleted ||= {};
+    if (op(d) === false) return;
+    try { await B.put(cfg.base + DOCS_FILE, JSON.stringify(d), f.rev); data.docs = slimDocs(d); data.at = Date.now(); save(); return; }
+    catch(e){ if (!e.conflict) throw e; await sleep(700 * (i + 1)); }
+  }
+  throw new Error('ほかの所で書き換え中でした。少し待ってからもう一度送ってください');
+}
+
+/* ---------- 予定 ---------- */
+const hasSubT = o => o.subStart != null && o.subStart !== '';
+function offHits(o, v){ return !o.part || (o.part === '午前' ? v.start < 720 : v.start >= 720); }
+function dayPlan(ds){
+  const R = data.route, me = R.me, ends = new Map(((data.docs || {}).patients || []).filter(p => p.routeId && p.end).map(p => [p.routeId, p.end]));
+  // 終了した方（fin＝終了日）は、その月の間だけ残す。翌月からは出さない
+  const P = new Map(R.patients.map(p => { const fin = ends.get(p.id) || p.fin || ''; return [p.id, { ...p, fin, status:p.status || (fin && fin.slice(0, 7) < ds.slice(0, 7) ? '終了' : '') }]; }));
+  const closure = R.offs.find(o => !o.therapist && ds >= o.from && ds <= (o.to || o.from));
+  const myOffs = R.offs.filter(o => o.therapist === me && ds >= o.from && ds <= (o.to || o.from));
+  const items = [];
+  for (const v of R.visits){ if (v.day !== wdIx(ds)) continue; const p = P.get(v.patientId); if (!p || p.status) continue;
+    const off = myOffs.find(o => offHits(o, v) && (!(o.pids && o.pids.length) || o.pids.includes(p.id)));
+    items.push({ ...v, p, off }); }
+  for (const o of R.offs){ if (o.therapist !== me || o.sub !== ds) continue;   // 振替：休んだ日の分をこの日に
+    const vs = R.visits.filter(v => v.day === wdIx(o.from) && offHits(o, v) && (!(o.pids && o.pids.length) || o.pids.includes(v.patientId)) && P.get(v.patientId) && !P.get(v.patientId).status);
+    const base = Math.min(...vs.map(v => v.start));
+    for (const v of vs){ const st = hasSubT(o) ? +o.subStart + (v.start - base) : v.start; items.push({ ...v, start:st, end:st + (v.end - v.start), p:P.get(v.patientId), sub:o }); } }
+  items.sort((a, b) => a.start - b.start);
+  return { closure, myOffs, items };
+}
+function viewPlan(){
+  if (!data.route) return `<div class="banner warn">予定がまだ届いていません。事務所に連絡してください。</div>`;
+  const ds = ui.day, td = todayStr(), mon = addDays(ds, -wdIx(ds));
+  const week = [...Array(7)].map((_, i) => { const d = addDays(mon, i), n = dayPlan(d).items.filter(x => !x.off && !(x.p.fin && x.p.fin < d)).length, w = dt(d).getDay();
+    return `<button data-day="${d}" class="${d === ds ? 'sel' : ''} ${d === td ? 'today' : ''} ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}<b>${+d.slice(8)}</b><span class="n">${n ? n + '件' : '－'}</span></button>`; }).join('');
+  const { closure, myOffs, items } = dayPlan(ds);
+  const rel = ds === td ? '今日' : ds === addDays(td, 1) ? '明日' : ds === addDays(td, -1) ? '昨日' : '';
+  const whole = myOffs.find(o => !o.part && !(o.pids && o.pids.length));
+  const banners = (closure ? `<div class="banner closed">🚫 ${esc(closure.note || '休業')}（医院の休み）</div>` : '')
+    + (whole ? `<div class="banner warn">この日はお休みです${whole.sub ? `（振替 → ${mdw(whole.sub)}）` : ''}</div>` : '')
+    + myOffs.filter(o => o !== whole).map(o => `<div class="banner warn">${o.part ? o.part + 'は' : ''}${o.pids && o.pids.length ? '一部の方が' : ''}お休み${o.sub ? `（振替 → ${mdw(o.sub)}）` : ''}</div>`).join('');
+  const list = items.map(x => `<div class="v ${x.off || (x.p.fin && x.p.fin < ds) ? 'off' : x.sub ? 'sub' : ''}" data-rp="${esc(x.p.id)}"><div class="t"><b>${fmt(x.start)}</b><small>〜 ${fmt(x.end)}</small></div>
+      <div style="min-width:0"><div class="nm">${esc(x.p.name)} 様${x.p.fin ? `<span class="tag off">${md(x.p.fin)} 終了</span>` : ''}${x.off ? '<span class="tag off">休み</span>' : x.sub ? `<span class="tag sub">振替（${md(x.sub.from)}の分）</span>` : ''}</div>
+      <div class="fac">${esc(x.p.facility || '')}</div>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}</div>${mkBadge(x.p, ds)}</div>`).join('');
+  const up = data.route.offs.filter(o => (o.to || o.from) >= td).sort((a, b) => a.from < b.from ? -1 : 1).slice(0, 6);
+  return `<div class="daynav"><button data-act="prev" aria-label="前の日">◀</button>
+      <div class="d">${+ds.slice(5, 7)}月${+ds.slice(8)}日(${WD[dt(ds).getDay()]})<small>${rel || '&nbsp;'}</small></div>
+      <button data-act="next" aria-label="次の日">▶</button></div>
+    <div class="week">${week}</div>
+    ${ds !== td ? `<div style="text-align:center;margin:-4px 0 10px"><button class="btn small" data-act="today">今日にもどる</button></div>` : ''}
+    ${banners}${dayAllOBtn(ds, items)}${list || `<div class="empty">この日の予定はありません</div>`}
+    ${up.length ? `<h3 style="font-size:16px;margin:18px 0 6px">これからのお休み</h3><div class="card">${up.map(o => `<div style="padding:4px 0">${o.therapist ? '' : '🚫 '}${mdw(o.from)}${o.to && o.to !== o.from ? '〜' + mdw(o.to) : ''}${o.part ? ' ' + o.part : ''}
+      <span class="hint">${o.therapist ? (o.pids && o.pids.length ? '一部の方だけ' : 'お休み') : esc(o.note || '医院の休み')}${o.sub ? `・振替 → ${mdw(o.sub)}` : ''}</span></div>`).join('')}</div>` : ''}
+    <div class="hint" style="margin-top:12px">右の 〇 を押すと、その場で〇（施術した）がつきます。× は理由を選ぶとつきます（もう一度押すと直せます）。<br>予定を変えたいときは、事務所に連絡してください。事務所で変えると、ここにも出ます（↻ で最新にします）。</div>`;
+}
+
+async function doSave(op, msg){
+  if (busy) return toast('いま読み込み中です。少し待ってください');
+  busy = true; setSt('送信中…');
+  let ok = false;
+  try { await editDocs(op); toast(msg); ok = true; }
+  catch(e){ if (e instanceof NeedLogin){ ui.phase = 'login'; } else alert(/提出済み/.test(e.message) ? e.message : e.message + '\n\n送れていません。電波のよい所で、もう一度送ってください。'); }
+  finally { busy = false; render(); }
+  return ok;
+}
+const ACT = {
+  prev: () => { ui.day = addDays(ui.day, -1); render(); },
+  next: () => { ui.day = addDays(ui.day, 1); render(); },
+  today: () => { ui.day = todayStr(); render(); },
+  login: () => login(),
+  pasteCode: async () => { try { const t = await navigator.clipboard.readText(); $('#dbxCode').value = t.trim(); } catch(e){ toast('欄を長押しして「ペースト」を押してください'); } },
+  codeLogin: () => finishCode(($('#dbxCode') || {}).value),
+  pick: i => { const b = ui.choices[i], all = ui.choices.length > 1 ? ui.choices : (cfg.choices || null), was = cfg.base;
+    cfg = { ...(isOffice(b) ? { base:b, office:true } : { base:b }), ...(all ? { choices:all } : {}) }; jset(K.cfg, cfg); ui.choices = null;
+    if (cfg.office) return toRoute();
+    if (was !== b){ data = null; localStorage.removeItem(K.cache); ui.phase = 'start'; ui.day = todayStr(); ui.tab = 'plan'; ui.sheet = null; ui.doui = null; render(); }
+    loadAll(true); },
+  swPick: () => { ui.choices = cfg.choices; ui.phase = 'pick'; render(); scrollTo(0, 0); },
+  swBack: () => { ui.choices = null; if (cfg.office) return toRoute(); ui.phase = data ? 'ready' : 'start'; render(); },
+  refind: () => { if (!confirm('フォルダを探し直しますか？')) return; cfg = {}; localStorage.removeItem(K.cfg); start(); },
+  logout: async () => { if (!confirm('このスマホからログアウトして、スマホに残っている予定などを消しますか？\n（Dropbox のデータは消えません）')) return;
+    await B.revoke();
+    for (const k of Object.keys(localStorage)) if (k.startsWith('serio-') && !k.startsWith(K.mock)) localStorage.removeItem(k);   // 書類のページの分（日報など）も消す
+    try { for (const x of await indexedDB.databases()) if (/^serio-/.test(x.name)) indexedDB.deleteDatabase(x.name); } catch(e){}
+    cfg = {}; data = null; ui.phase = 'login'; ui.tab = 'plan'; render(); },
+};
+
+/* ---------- 〇×表：予定を押して〇×をつける（パソコンの〇×表と同じ記録。×には理由も残す） ---------- */
+const WHY = ['通院のため', '施術者都合', '入院', '体調不良', '施設立ち入り不可（インフル・コロナ）'];
+const LONG = ['入院', '施設立ち入り不可（インフル・コロナ）'];   // 期間を選べる理由
+const PERIOD = [[0, 'その日だけ'], [7, '1週間程度'], [14, '2週間程度'], [21, '3週間程度'], [30, '1か月程度']];
+const sp = s => String(s || '').replace(/\s+/g, '');
+const nmKey = s => sp(s).replace(/[(（].*$/, '').replace(/髙/g, '高').replace(/[﨑嵜]/g, '崎').replace(/[邊邉]/g, '辺').replace(/惠/g, '恵').replace(/冨/g, '富').replace(/[澤]/g, '沢').replace(/[國]/g, '国').replace(/[廣]/g, '広').replace(/[齋齊斎]/g, '斉').replace(/濵/g, '浜').replace(/德/g, '徳').replace(/ヶ/g, 'ケ');
+const routeName = n => String(n || '').replace(/\(生\)|（生）/g, '').trim();
+// ルート表の患者 → 書類（〇×表）の患者（書類作成アプリと同じ結びつけ方：ルート表の番号、なければ名前）
+function docsPid(rp){
+  if (!data.docs || !rp) return null; const ps = data.docs.patients;
+  const p = ps.find(x => x.routeId === rp.id); if (p) return p.id;
+  const same = ps.filter(x => nmKey(x.name) === nmKey(routeName(rp.name))), free = same.filter(x => !x.routeId); if (free.length === 1 && same.length === 1) return free[0].id;
+  const ok = same.filter(x => !x.routeId || !data.route.patients.some(r => r.id === x.routeId));   // 同じ名前の別の人（ルート表のほかの番号に結びついている人）には入れない
+  return ok.length === 1 ? ok[0].id : null;
+}
+// 終了日（書類の「終了を報告する」、またはルート表の印）。終了日より後は〇×を付けない
+const endOf = rp => { const p = ((data.docs || {}).patients || []).find(x => x.routeId === rp.id); return (p && p.end) || rp.fin || ''; };
+const afterEnd = (rp, ds) => !!(rp && endOf(rp) && endOf(rp) < ds);
+const dayKey = ds => String(+ds.slice(8));
+function markOf(pid, ds){ const r = (data.docs.maru || []).find(x => x.pid === pid && x.month === ds.slice(0, 7)), k = dayKey(ds);
+  return r ? { m:r.d[k] || '', why:(r.why || {})[k] || '' } : { m:'', why:'' }; }
+const shortWhy = w => /^施設/.test(w) ? '立入不可' : /^施術者/.test(w) ? '都合' : w.replace(/のため$/, '').replace(/（.*$/, '').replace(/^体調不良$/, '体調');
+// この日の予定を全部〇（本人 2026-12-18「〇×表に一気に丸をつけるのではなく、その日の予定を入れる場面で本日全部〇のボタン」）
+// 休みの人・もう〇か×がついている人はそのまま
+function dayAllOTargets(ds, items){
+  if (!data.docs) return []; const seen = new Set(), out = [];
+  for (const x of items){ if (x.off || afterEnd(x.p, ds)) continue; const pid = docsPid(x.p); if (!pid || seen.has(pid)) continue; seen.add(pid);
+    if (!markOf(pid, ds).m) out.push({ pid, name:x.p.name }); }
+  return out;
+}
+function dayAllOBtn(ds, items){
+  if (lockedDay(ds)) return `<div class="banner" style="margin:0 0 10px">🔒 ${lockMsg(ds)}</div>`;
+  const t = dayAllOTargets(ds, items); if (!t.length) return '';
+  return `<button class="btn big" data-act="dayAllO" style="width:100%;margin:0 0 10px;background:#1f6f5c;color:#fff;border-color:#1f6f5c">〇 この日の予定を全部〇にする（${t.length}人）</button>`;
+}
+// 予定の行の右に 〇・× のボタン（〇はその場でつく。×だけ理由を選ぶ画面を出す）
+function mkBadge(rp, ds){
+  if (!data.docs) return ''; const pid = docsPid(rp); if (!pid || (afterEnd(rp, ds) && !markOf(pid, ds).m)) return '';
+  const k = markOf(pid, ds), v = esc(rp.id);
+  return `<div class="qk"><button class="qo ${isO(k.m) ? 'on' : ''}" data-act="qO" data-v="${v}" aria-label="${isO(k.m) ? k.m : '〇'}（施術した）">${isO(k.m) ? k.m : '〇'}</button>
+    <button class="qx ${k.m === '×' ? 'on' : ''}" data-act="qX" data-v="${v}" aria-label="×（お休み）">×${k.m === '×' ? `<small>${esc(shortWhy(k.why))}</small>` : ''}</button></div>`;
+}
+// 入院などで期間を選んだとき：その間の、この人の訪問曜日に × を入れる（最初の日は必ず）
+function periodDates(rp, ds, n){
+  const days = new Set(data.route.visits.filter(v => v.patientId === rp.id).map(v => v.day)), out = [ds];
+  for (let i = 1; i < n; i++){ const d = addDays(ds, i); if (days.has(wdIx(d))) out.push(d); }
+  return out;
+}
+// 新＝施術を始めた日、終＝施術を終えた日。どちらも施術1回と数える（本人 2026-12-20）
+const isO = m => m === '〇' || m === '新' || m === '終';
+// 引き継いだ月の「あとの担当」の記録には担当名が付く（書類作成アプリの hoSegs・maruMake と同じ決め方）。最初の担当・引き継ぎのない月は ''
+function hoTh(d, pid, mk){
+  const p = (d.patients || []).find(x => x.id === pid), me = (d.meta || {}).staff || ''; if (!p || !p.hand || !me) return '';
+  let out = [{ t:sp(p.therapist), d:sp(p.doer) || sp(p.therapist) }];
+  const hs = p.hand.map((h, i) => [h, i]).sort((a, b) => a[0].d < b[0].d ? 1 : a[0].d > b[0].d ? -1 : b[1] - a[1]).map(x => x[0]);
+  for (const h of hs){ const m = h.d.slice(0, 7), f = { t:h.from, d:h.fd || h.from }; if (mk > m) break; if (mk < m) out = [f]; else if (+h.d.slice(8) > 1) out.unshift(f); }
+  out = out.filter((s, i) => out.findIndex(q => q.t === s.t) === i);
+  const i = out.findIndex(s => s.d.startsWith(me)); return i > 0 ? out[i].t : '';
+}
+function setMarks(d, pid, dates, mark, why){
+  const end = (((d.patients || []).find(x => x.id === pid) || {}).end || {}), endDs = typeof end === 'string' ? end : end.date || '';
+  for (const ds of dates){
+    const mk = ds.slice(0, 7), k = dayKey(ds);
+    const th = d.meta ? hoTh(d, pid, mk) : '';   // d.meta があるのは、送る直前の最新のデータ（画面用の控えには担当名が無い）
+    let r = d.maru.find(x => x.pid === pid && x.month === mk && (!d.meta || (x.th || '') === th));
+    if (!r){ r = { id:'x:' + pid + ':' + mk + (th ? ':' + th : ''), pid, month:mk, d:{}, ...(th ? { th } : {}) }; d.maru.push(r); }
+    r.d ||= {}; const was = [r.d[k], (r.why || {})[k]];
+    if (ds !== dates[0] && isO(r.d[k])) continue;   // 期間の中で、もう〇がついている日はそのまま
+    if (mark) r.d[k] = mark === '〇' && endDs === ds ? '終' : mark; else delete r.d[k];
+    if (mark === '×' && why) r.why = { ...(r.why || {}), [k]:why };
+    else if (r.why){ delete r.why[k]; if (!Object.keys(r.why).length) delete r.why; }
+    r.u = Date.now();   // fu＝1日ごとの直した時刻（パソコンで別の日を直していても、どちらも残る）
+    r.fu = { ...(r.fu || {}) }; if (r.d[k] !== was[0]) r.fu['d.' + k] = r.u; if ((r.why || {})[k] !== was[1]) r.fu['why.' + k] = r.u;
+  }
+}
+const lineUrl = t => 'https://line.me/R/share?text=' + encodeURIComponent(t);   // 文章を入れてLINEを開く（送り先は本人が選ぶ。自動で送る仕組みは中止：本人 2026-12-19）
+// 予定の × を知らせる文（時間は入れない。名前は名字だけ、同じ施設に同じ名字の人がいるときはフルネーム）
+function offText(rp, dates, why, cancel){
+  const nm = p => p.yobi || (/[\s　]/.test(routeName(p.name)) ? routeName(p.name).split(/[\s　]+/)[0] : routeName(p.name));
+  const same = data.route.patients.some(q => q.id !== rp.id && !q.status && q.facility === rp.facility && nm(q) === nm(rp));
+  return `【${cancel ? '休みの取り消し' : '休み'}】　${md(dates[0])}${dates.length > 1 ? '〜' + md(dates[dates.length - 1]) : ''}\n${rp.facility && rp.facility !== '個人' ? rp.facility + '　' : ''}${same ? routeName(rp.name) : nm(rp)}様${!cancel && why ? '\n理由：' + why : ''}`;
+}
+const lineBtn = t => `<a class="btn big line-b" data-act="shLine" href="${esc(lineUrl(t))}" target="_blank" rel="noopener">LINEで知らせる</a>`;
+function sheetHTML(){
+  const s = ui.sheet; if (!s || !data.route) return '';
+  const rp = data.route.patients.find(p => p.id === s.rpid); if (!rp) return '';
+  const pid = docsPid(rp), head = `<h3>${esc(rp.name)} 様</h3><div class="hint">${mdw(s.ds)}　${esc(rp.facility || '')}</div>`;
+  const wrap = b => `<div class="sheet-bg" data-act="shClose"></div><div class="sheet">${head}${b}</div>`;
+  if (!pid) return wrap(`<div class="banner warn" style="margin-top:10px">この方は、書類（〇×表）にまだ入っていません。事務所に連絡してください。</div><button class="btn big" data-act="shDoui" style="margin-bottom:8px">📄 同意書を見る</button><button class="btn big" data-act="shClose">閉じる</button>`);
+  const cur = markOf(pid, s.ds);
+  const now = cur.m ? `<div style="margin-top:8px">今：<b style="color:${isO(cur.m) ? '#1d6b3a' : '#c0392b'}">${cur.m}</b>${cur.why ? '　' + esc(cur.why) : ''}</div>` : '<div class="hint" style="margin-top:8px">まだ〇×がついていません</div>';
+  if (s.step === 'line') return wrap(`<div style="margin:12px 0 6px"><b>${s.cancel ? '休みを取り消しました' : '休みを入れました'}。LINEでも知らせますか？</b></div><div class="hint">LINEが開いたら、送り先のグループを選んで送ってください。</div>
+    <div class="ltx">${esc(s.text)}</div>${lineBtn(s.text)}<button class="btn big" data-act="shClose" style="width:100%;margin-top:8px">知らせない</button>`);
+  if (s.step === 'why') return wrap((cur.m === '×' ? now + `<div style="margin-top:8px">${lineBtn(offText(rp, [s.ds], cur.why))}</div>` : now) + `<div style="margin:14px 0 8px"><b>× の理由を選んでください</b></div>
+    <div class="why">${WHY.map(w => `<button data-act="shWhy" data-v="${esc(w)}" class="${cur.m === '×' && cur.why.startsWith(w) ? 'on' : ''}">${esc(w)}${LONG.includes(w) ? ' <span class="hint">（期間を選べます）</span>' : ''}</button>`).join('')}</div>
+    <div style="display:flex;gap:8px;justify-content:space-between">${s.quick ? '<button class="btn" data-act="shClose">やめる</button>' : '<button class="btn" data-act="shBack">◀ もどる</button>'}${cur.m === '×' ? '<button class="btn danger" data-act="shClear">×を消す</button>' : ''}</div>`);
+  if (s.step === 'per') return wrap(`<div style="margin:14px 0 4px"><b>${esc(s.why)}：どのくらいの期間ですか？</b></div>
+    <div class="hint">選ぶと、その間の訪問日にも × が入ります（もう〇がついている日はそのまま）。わからなければ「その日だけ」。</div>
+    <div class="per">${PERIOD.map(([n, l]) => `<button data-act="shPer" data-v="${n}">${l}</button>`).join('')}</div>
+    <button class="btn" data-act="shBack">◀ もどる</button>`);
+  return wrap(now + `<div class="mkbtns"><button class="o ${cur.m === '〇' ? 'on' : ''}" data-act="shO">〇<small>施術した</small></button>
+      <button class="x ${cur.m === '×' ? 'on' : ''}" data-act="shX">×<small>お休み</small></button>
+      <button class="o sp ${cur.m === '新' ? 'on' : ''}" data-act="shSp" data-v="新">新<small>施術を始めた日</small></button>
+      <button class="o sp ${cur.m === '終' ? 'on' : ''}" data-act="shSp" data-v="終">終<small>施術を終えた日</small></button></div>
+    <button class="btn big" data-act="shDoui" style="margin:0 0 10px">📄 同意書を見る</button>
+    <div style="display:flex;gap:8px;justify-content:space-between">${cur.m ? '<button class="btn danger" data-act="shClear">〇×を消す</button>' : '<span></span>'}<button class="btn" data-act="shClose">閉じる</button></div>`);
+}
+/* ---------- 同意書の写真（本人 2026-12-18「それぞれのドロップボックスに同意書を入れてあるので、アプリから画像を確認できるといい」）
+   自分の「（セリオ）⇔番号 名前\◆利用者情報\施設　氏名(変)\R8.12.1同意書.HEIC」を読むだけ。施術者のスマホ（iPhone）用・同意書だけ。
+   写真はスマホの中だけで表示し、保存しない（閉じると消える） ---------- */
+const INFO_DIR = '◆利用者情報';
+let douiDirs = null;
+async function douiFolders(){
+  const base = cfg.base;   // 施術者を切り替えたら、前の人のフォルダの一覧は使わない
+  if (douiDirs && douiDirs.base === base && Date.now() - douiDirs.at < 10 * 60000) return douiDirs.list;
+  const top = base.replace(/\/[^/]+$/, '') + '/' + INFO_DIR, l1 = await B.list(top);
+  const list = l1.filter(e => e.tag === 'folder' && !/^■/.test(e.name));
+  for (const e of l1.filter(e => e.tag === 'folder' && /^■/.test(e.name))){ try { list.push(...(await B.list(e.path)).filter(x => x.tag === 'folder')); } catch(_){} }   // ■終了 の中も
+  douiDirs = { base, at:Date.now(), list }; return list;
+}
+const douiNoKakko = n => String(n || '').replace(/[(（][^)）]*[)）]/g, '').trim();
+function douiMatch(list, rp, name = rp.name){
+  const k = nmKey(douiNoKakko(routeName(name))); if (!k) return [];
+  const hits = list.filter(f => { const n = douiNoKakko(f.name).replace(/^[□■◇◆☆★※]+/, ''), parts = n.split(/[\s　]+/).filter(Boolean);
+    return nmKey(parts[parts.length - 1]) === k || (parts.length > 1 && nmKey(parts.slice(1).join('')) === k) || nmKey(n) === k; });
+  if (hits.length < 2) return hits;
+  const fk = nmKey(rp.facility || '').slice(0, 2), facOf = f => nmKey(douiNoKakko(f.name).replace(/^[□■◇◆☆★※]+/, '').split(/[\s　]+/).filter(Boolean).slice(0, -1).join(''));
+  const ff = fk ? hits.filter(f => facOf(f).startsWith(fk)) : [];
+  return ff.length ? ff : hits;
+}
+const douiDate = n => { const m = /R(\d+)\.(\d+)\.(\d+)/.exec(n); return m ? (2018 + +m[1]) * 10000 + +m[2] * 100 + +m[3] : 0; };
+const douiLabel = n => { const m = /R(\d+)\.(\d+)\.(\d+)/.exec(n); return m ? `R${m[1]}.${m[2]}.${m[3]}` : n.replace(/\.[^.]+$/, ''); };
+async function douiImg(path){
+  if (B === Mock){ const x = Mock.files()[path]; return x ? x.text : ''; }
+  const r = await Dbx.call('https://content.dropboxapi.com/2/files/download', { method:'POST', headers:{ 'Dropbox-API-Arg':hdr({ path }) } });
+  if (!r.ok) throw dbxErr(r.status, await r.text());
+  const ext = (path.split('.').pop() || '').toLowerCase(), type = /^hei[cf]$/.test(ext) ? 'image/heic' : ext === 'png' ? 'image/png' : 'image/jpeg';
+  const b = new Blob([await r.arrayBuffer()], { type });
+  return await new Promise((ok, ng) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = ng; fr.readAsDataURL(b); });
+}
+// ルート表の名前で探し、なければ書類の名前で探す（字がちがっていても聞かないように。本人 2026-12-20）
+function douiFind(list, rp){
+  const h = douiMatch(list, rp); if (h.length) return h;
+  const p = ((data.docs || {}).patients || []).find(x => x.routeId === rp.id); return p ? douiMatch(list, rp, p.name) : [];
+}
+// 1回選んだフォルダは、このスマホで覚える（次からは聞かない。名前だけを覚え、写真は残さない）
+const DOUI_PICK = 'serio-m-doui';
+const douiPicked = rpid => (jget(DOUI_PICK) || {})[rpid] || '';
+function douiRemember(rpid, name){ const m = jget(DOUI_PICK) || {}; if (name) m[rpid] = name; else delete m[rpid]; jset(DOUI_PICK, m); }
+async function douiOpen(rpid){
+  const rp = data.route.patients.find(p => p.id === rpid); if (!rp) return;
+  ui.doui = { rpid, name:rp.name, files:[], idx:0, src:'', zoom:1, msg:'同意書を探しています…' }; render();
+  try {
+    const all = await douiFolders(), own = douiFind(all, rp), kept = own.length === 1 ? [] : all.filter(x => x.name === douiPicked(rpid)), dirs = kept.length === 1 ? kept : own;
+    if (ui.doui) ui.doui.kept = kept.length === 1;
+    if (dirs.length > 1){ if (ui.doui && ui.doui.rpid === rpid){ ui.doui.pick = dirs.map(x => ({ name:x.name, path:x.path })); ui.doui.many = true; ui.doui.msg = ''; render(); } return; }
+    if (!dirs.length){ if (ui.doui && ui.doui.rpid === rpid){ ui.doui.many = false; ui.doui.pick = all.map(x => ({ name:x.name, path:x.path })).sort((a, b) => a.name.localeCompare(b.name, 'ja')); ui.doui.msg = ''; render(); } return; }
+    await douiFiles(rpid, dirs);
+  } catch(e){ if (ui.doui){ ui.doui.msg = e instanceof NeedLogin ? 'ログインが切れました。閉じてから ↻ を押してください。' : '同意書を読めませんでした。電波のよい所で、もう一度開いてください。'; render(); } }
+}
+async function douiFiles(rpid, dirs){
+  try { let files = [];
+    for (const d of dirs){
+      // 事務所で JPEG に変えた写真（HEIC は Android・PC で見られないため）：■セリオアプリ\システム用（さわらない）\書類作成\同意書画像\<施設　氏名>
+      try { const c = await B.list(cfg.base + '/' + SYS + '/書類作成/同意書画像/' + d.name); files.push(...c.filter(e => e.tag === 'file' && /同意書/.test(e.name) && /\.(jpe?g|png)$/i.test(e.name))); } catch(_){}
+      const l = await B.list(d.path); files.push(...l.filter(e => e.tag === 'file' && /同意書/.test(e.name) && /\.(hei[cf]|jpe?g|png)$/i.test(e.name))); }
+    const best = new Map(), isHeic = n => /\.hei[cf]$/i.test(n);
+    for (const x of files){ const k = x.name.replace(/\s+/g, '').replace(/\.[^.]+$/, ''), o = best.get(k); if (!o || (isHeic(o.name) && !isHeic(x.name))) best.set(k, x); }
+    files = [...best.values()];
+    files.sort((a, b) => douiDate(b.name) - douiDate(a.name) || String(b.mod).localeCompare(String(a.mod)));
+    if (!ui.doui || ui.doui.rpid !== rpid) return;
+    if (!files.length){ ui.doui.pick = null; ui.doui.msg = 'この方のフォルダに、同意書の写真がありません。'; return render(); }
+    ui.doui.pick = null;
+    ui.doui.files = files; await douiShow(0);
+  } catch(e){ if (ui.doui){ ui.doui.msg = e instanceof NeedLogin ? 'ログインが切れました。閉じてから ↻ を押してください。' : '同意書を読めませんでした。電波のよい所で、もう一度開いてください。'; render(); } }
+}
+async function douiShow(i){
+  const d = ui.doui; if (!d || !d.files[i]) return;
+  d.idx = i; d.src = ''; d.zoom = 1; d.msg = '写真を読んでいます…'; render();
+  try { const src = await douiImg(d.files[i].path); if (ui.doui !== d || d.idx !== i) return; d.src = src; d.msg = ''; }
+  catch(e){ if (ui.doui === d) d.msg = '写真を読めませんでした。電波のよい所で、もう一度開いてください。'; }
+  render();
+}
+// 新しく届いた同意書のお知らせ（更新した日時・内容・前回とのちがい。事務所から届く。本人 2026-12-20）
+const DOUI_SEEN = 'serio-m-doui-seen', dnList = () => (data && data.docs && data.docs.doui) || [], dnKey = x => x.id + '|' + x.at;
+const dnUnseen = () => { const s = new Set(jget(DOUI_SEEN) || []); return dnList().filter(x => !s.has(dnKey(x))); };
+const dnAt = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function dnHTML(){
+  const l = dnList(); if (!l.length) return ''; if (dnUnseen().length) jset(DOUI_SEEN, [...new Set([...(jget(DOUI_SEEN) || []), ...l.map(dnKey)])].slice(-300));
+  const row = x => { const p = (data.docs.patients || []).find(q => q.id === x.pid); if (!p) return ''; const rp = data.route.patients.find(q => q.id === p.routeId);
+    return `<div style="border-top:1px solid var(--line);padding:10px 0"><b style="font-size:17px">${esc(p.name)} 様</b>${Date.now() - new Date(x.at) < 7 * 864e5 ? ' <span style="background:#c0392b;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700">新</span>' : ''}
+      <div class="hint">更新 ${dnAt(x.at)}</div><div>${x.d ? `${+x.d.slice(5, 7)}/${+x.d.slice(8)}付　` : ''}${esc(x.s)}</div>
+      ${x.c.length ? `<div style="color:#b3261e;margin-top:3px"><b>${x.v === 'prev' ? '前回とのちがい' : '登録とのちがい'}</b>${x.c.map(t => `<div>・${esc(t)}</div>`).join('')}</div>` : x.v ? `<div style="margin-top:3px">${x.v === 'prev' ? '施術の内容は前回と同じです' : '施術の内容は登録と同じです'}</div>` : ''}
+      ${x.u ? '<div class="hint">読み取りにくい所があります。写真で確かめてください。</div>' : ''}
+      ${rp ? `<button class="btn" data-act="dvOpen" data-v="${esc(rp.id)}" style="margin-top:6px">📄 写真を見る</button>` : ''}</div>`; };
+  return `<div style="background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin:4px 0 14px"><b style="font-size:17px">🔔 新しく届いた同意書</b>${l.map(row).join('')}<div class="hint" style="border-top:1px solid var(--line);padding-top:8px">写真から読み取った内容です。施術の前に、写真でも確かめてください。</div></div>`;
+}
+// 「同意書」タブ：自分の患者さんの一覧（施設ごと）→ 押すと同意書の写真
+function viewDoui(){
+  if (!data.route || !data.route.patients.length) return '<div class="banner warn">患者さんの情報がまだ届いていません。事務所に連絡してください。</div>';
+  const by = new Map();
+  for (const p of data.route.patients){ const f = p.facility || '個人'; if (!by.has(f)) by.set(f, []); by.get(f).push(p); }
+  const fs = [...by.keys()].sort((a, b) => (a === '個人') - (b === '個人') || a.localeCompare(b, 'ja'));
+  return dnHTML() + `<div class="hint" style="margin:4px 2px 10px">名前を押すと、Dropbox の「${INFO_DIR}」にある同意書の写真が出ます。</div>` +
+    fs.map(f => `<div style="margin:12px 2px 6px;font-weight:bold;color:var(--mut)">${esc(f)}</div>` +
+      by.get(f).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ja')).map(p => `<button class="btn" data-act="dvOpen" data-v="${esc(p.id)}" style="display:block;width:100%;text-align:left;margin-bottom:8px;font-size:17px">📄 ${esc(routeName(p.name))} 様</button>`).join('')).join('');
+}
+function douiHTML(){
+  const d = ui.doui; if (!d) return '';
+  const files = d.files.length > 1 ? `<div class="dv-files">${d.files.map((f, i) => `<button class="${i === d.idx ? 'on' : ''}" data-act="dvFile" data-v="${i}">${esc(douiLabel(f.name))}</button>`).join('')}</div>` : '';
+  const title = d.files[d.idx] ? douiLabel(d.files[d.idx].name) + ' 同意書' : '同意書';
+  const body = d.src ? `<img src="${d.src}" alt="同意書" style="width:${Math.round(d.zoom * 100)}%" onerror="this.outerHTML='<div class=&quot;dv-msg&quot;>この写真はiPhoneの形（HEIC）なので、<br>このスマホ・PCでは見られません。<br>事務所に連絡してください。</div>'">`
+    : d.pick ? `<div class="dv-msg" style="text-align:left">「${INFO_DIR}」${d.many ? 'に、同じ名前のフォルダが2つ以上あります。' : 'に、この方の名前のフォルダが見つかりませんでした（字がちがうかもしれません）。'}<br>この方のフォルダを選んでください。<b>1回選ぶと、次からは聞きません。</b></div>${d.pick.map((x, i) => `<button class="btn" data-act="dvDir" data-v="${i}" style="display:block;width:calc(100% - 24px);margin:0 12px 8px;text-align:left">📁 ${esc(x.name)}</button>`).join('') || '<div class="dv-msg">フォルダがありません</div>'}`
+    : `<div class="dv-msg">${d.msg && /…$/.test(d.msg) ? '<span class="spin"></span><br>' : ''}${esc(d.msg || '').replace(/\n/g, '<br>')}</div>`;
+  return `<div class="dv"><div class="dv-bar"><b>${esc(routeName(d.name))} 様　${esc(title)}</b>${d.src ? '<button data-act="dvZoom" data-v="-">－</button><button data-act="dvZoom" data-v="+">＋</button>' : ''}<button data-act="dvClose">✕</button></div>${files}${d.kept && !d.pick ? '<button class="btn" data-act="dvRe" style="margin:6px 12px;font-size:14px">📁 ちがう方のときは、フォルダを選び直す</button>' : ''}<div class="dv-area">${body}</div></div>`;
+}
+Object.assign(ACT, {
+  shDoui: () => { const s = ui.sheet; if (s) douiOpen(s.rpid); },
+  dvOpen: id => douiOpen(id),
+  dvFile: i => douiShow(+i),
+  dvDir: i => { const d = ui.doui; if (!d || !d.pick || !d.pick[+i]) return; const dir = d.pick[+i]; douiRemember(d.rpid, dir.name); d.kept = true; d.pick = null; d.msg = '同意書を探しています…'; render(); douiFiles(d.rpid, [dir]); },
+  dvRe: () => { const d = ui.doui; if (!d) return; douiRemember(d.rpid, ''); douiOpen(d.rpid); },
+  dvZoom: v => { const d = ui.doui; if (!d) return; d.zoom = Math.min(4, Math.max(1, d.zoom * (v === '+' ? 1.5 : 1 / 1.5))); if (d.zoom < 1.05) d.zoom = 1; render(); },
+  dvClose: () => { ui.doui = null; render(); },
+});
+// 提出済みの月の〇×は直せない（本人 2026-12-18「提出済にした後は施術者側では〇×表を変更できないように」）
+const lockedDay = ds => !!(data && data.docs && (data.docs.subm || []).includes(ds.slice(0, 7)));
+const lockMsg = ds => `${+ds.slice(5, 7)}月分は提出済みなので、〇×は直せません。直すときは事務所に連絡してください。`;
+const lockedIn = (d, ds) => (d.subm || []).some(x => x.on && x.th === (d.meta || {}).staff && x.month === ds.slice(0, 7));   // 送る直前の最新のデータで
+async function saveMark(dates, mark, why, msg){
+  const s = ui.sheet; ui.sheet = null;
+  await saveMarkFor(s.rpid, dates, mark, why, msg);
+}
+// 先に画面の〇×を変えてから送る（送れなかったら元にもどす）
+async function saveMarkFor(rpid, dates, mark, why, msg){
+  const rp = data.route.patients.find(p => p.id === rpid), pid = docsPid(rp); if (!pid) return;
+  const lk = dates.find(lockedDay); if (lk) return toast(lockMsg(lk));
+  if (mark){ dates = dates.filter(x => !afterEnd(rp, x)); if (!dates.length) return toast('終了日より後の日です'); }
+  if (busy) return toast('いま読み込み中です。少し待ってください');
+  const before = JSON.stringify(data.docs.maru || []), wasX = new Set(dates.filter(x => markOf(pid, x).m === '×'));
+  data.docs.maru ||= []; setMarks(data.docs, pid, dates, mark, why); render();
+  if (!(await doSave(d => { const l = dates.find(x => lockedIn(d, x)); if (l) throw new Error(lockMsg(l)); setMarks(d, pid, dates, mark, why); }, msg))){ data.docs.maru = JSON.parse(before); render(); return; }
+  // 今日からあとの休みを入れた・消したときは、LINEで知らせるボタンを出す
+  const up = dates.filter(x => x >= todayStr() && (mark === '×' ? markOf(pid, x).m === '×' : wasX.has(x)));
+  if (up.length && !ui.sheet){ ui.sheet = { rpid, ds:up[0], step:'line', cancel:mark !== '×', text:offText(rp, up, why, mark !== '×') }; render(); }
+}
+Object.assign(ACT, {
+  shClose: () => { ui.sheet = null; render(); },
+  shLine: () => setTimeout(() => { ui.sheet = null; render(); }, 400),   // リンクでLINEを開いてから閉じる
+  shBack: () => { ui.sheet.step = ui.sheet.step === 'per' ? 'why' : 'main'; render(); },
+  shO: () => { const s = ui.sheet; if (s.ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return; saveMark([s.ds], '〇', '', '〇をつけました'); },
+  shSp: k => { const s = ui.sheet; if (s.ds > todayStr() && !confirm(`まだ先の日です。「${k}」をつけますか？`)) return; saveMark([s.ds], k, '', `「${k}」をつけました（1回と数えます）`); },
+  shX: () => { ui.sheet.step = 'why'; render(); },
+  shWhy: w => { const s = ui.sheet; if (LONG.includes(w)){ s.why = w; s.step = 'per'; return render(); } saveMark([s.ds], '×', w, `×（${w}）をつけました`); },
+  shPer: n => { const s = ui.sheet, rp = data.route.patients.find(p => p.id === s.rpid), d = +n, lab = (PERIOD.find(x => x[0] === d) || [])[1];
+    const dates = d ? periodDates(rp, s.ds, d) : [s.ds], why = d ? `${s.why}（${lab}）` : s.why;
+    if (dates.length > 1 && !confirm(`${mdw(dates[0])}〜${mdw(dates[dates.length - 1])} の訪問日 ${dates.length}日分に × （${why}）を入れますか？`)) return;
+    saveMark(dates, '×', why, dates.length > 1 ? `× を ${dates.length}日分 つけました` : `×（${why}）をつけました`); },
+  shClear: () => { const s = ui.sheet; saveMark([s.ds], '', '', '〇×を消しました'); },
+  // 予定の行の 〇・× ボタン
+  qO: rpid => { const rp = data.route.patients.find(p => p.id === rpid), pid = rp && docsPid(rp); if (!pid) return; const ds = ui.day;
+    const m0 = markOf(pid, ds).m; if (isO(m0)){ if (confirm(`${m0}を消しますか？`)) saveMarkFor(rpid, [ds], '', '', `${m0}を消しました`); return; }
+    if (ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return;
+    saveMarkFor(rpid, [ds], '〇', '', '〇をつけました'); },
+  qX: rpid => { if (lockedDay(ui.day)) return toast(lockMsg(ui.day)); ui.sheet = { rpid, ds:ui.day, step:'why', quick:true }; render(); },
+  dayAllO: async () => { const ds = ui.day, t = dayAllOTargets(ds, dayPlan(ds).items); if (!t.length) return;
+    if (lockedDay(ds)) return toast(lockMsg(ds));
+    if (busy) return toast('いま読み込み中です。少し待ってください');
+    const md0 = `${+ds.slice(5, 7)}/${+ds.slice(8)}`;
+    if (!confirm(`${md0} の予定の ${t.length}人に 〇 をつけますか？${ds > todayStr() ? '\n（まだ先の日です）' : ''}\n\n${t.map(x => x.name + ' 様').join('\n')}\n\n休みの人・もう〇×がついている人はそのままです。`)) return;
+    const before = JSON.stringify(data.docs.maru || []), k = dayKey(ds), op = d => { if (lockedIn(d, ds)) throw new Error(lockMsg(ds)); d.maru ||= []; for (const x of t){ const r = d.maru.find(m => m.pid === x.pid && m.month === ds.slice(0, 7)); if (r && r.d && r.d[k]) continue; setMarks(d, x.pid, [ds], '〇', ''); } };
+    op(data.docs); render();
+    if (!(await doSave(op, `${t.length}人に 〇 をつけました`))){ data.docs.maru = JSON.parse(before); render(); } },
+});
+
+/* ---------- 設定 ---------- */
+function viewSet(){
+  const when = data.at ? new Date(data.at).toLocaleString('ja-JP', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '－';
+  const sent = data.route && data.route.sentAt ? new Date(data.route.sentAt).toLocaleString('ja-JP', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '－';
+  return `<div class="card"><div><b>${esc(meName())}さん</b></div>
+      <div class="hint">フォルダ：${esc((cfg.base || '').replace(/^\//, ''))}</div>
+      <div class="hint">このスマホで最後に読んだ時刻：${when}</div>
+      <div class="hint">事務所が予定を送った時刻：${sent}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" data-act="reload">↻ 最新にする</button><button class="btn" data-act="refind">フォルダを探し直す</button></div></div>
+    <div class="card"><b>気をつけること</b>
+      <ul style="margin:6px 0 0;padding-left:20px;font-size:15px">
+        <li>このページには患者さんのお名前が出ます。スマホには画面ロック（暗証番号・顔認証）をかけてください。</li>
+        <li>スマホをなくしたときは、すぐ事務所に連絡してください（事務所で Dropbox のつながりを切ります）。</li>
+        <li>予定の変更は事務所で行います。ここでは見るだけです。</li>
+        <li>〇×表・日報・医師向け報告書・委託費・集金と回収の表は、下の「📝 書類」から入力します（パソコン版と同じ物です）。</li>
+        <li>「ログアウト」を押すと、このスマホに残っている予定・書類のデータも消えます。</li></ul></div>
+    <div class="card"><b>ホーム画面に置く</b><div class="hint" style="margin-top:4px">iPhone：Safari の共有ボタン（□↑）→「ホーム画面に追加」<br>Android：Chrome の︙ →「ホーム画面に追加」</div></div>
+    <button class="btn danger big" data-act="logout">ログアウト（このスマホから消す）</button>
+    <div class="hint" style="text-align:center;margin-top:14px">セリオ 施術者用（スマホ）2026-12-14</div>`;
+}
+const meName = () => (data && ((data.docs && data.docs.me) || (data.route && data.route.me))) || '';
+
+/* ---------- 画面 ---------- */
+function setSt(t){ $('#st').textContent = t; }
+function render(){
+  const app = $('#app'), logged = ui.phase === 'ready' && data;
+  $('#tabs').style.display = logged ? '' : 'none';
+  $('#reload').style.display = logged ? '' : 'none';
+  $('#ttl').textContent = logged ? `セリオ　${meName()}さん` : 'セリオ（施術者用）';
+  if (!busy) setSt(logged && data.at ? '更新 ' + new Date(data.at).toLocaleTimeString('ja-JP', { hour:'2-digit', minute:'2-digit' }) : '');
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === ui.tab);
+  if (ui.phase === 'code'){
+    app.innerHTML = `<div class="card"><h2 style="margin:4px 0 8px">Dropbox にログイン（はじめに1回だけ）</h2>
+      <ol style="padding-left:1.3em;margin:0 0 12px;line-height:1.7">
+        <li>下の<b>「① Dropboxを開く」</b>を押し、Dropbox でログインして<b>「許可」</b>を押します。</li>
+        <li><b>コード</b>（英数字の長い文字）が出たら、長押しして<b>「コピー」</b>します。</li>
+        <li>左上の<b>「完了」</b>を押して、この画面に戻ります。</li>
+        <li>下の欄にコードを貼り付けて、<b>「② ログインする」</b>を押します。</li></ol>
+      <a class="btn primary big" style="display:block;text-align:center;text-decoration:none" href="${esc(ui.authUrl || '')}" target="_blank" rel="noopener">① Dropboxを開く</a>
+      <div style="display:flex;gap:6px;margin-top:14px"><input id="dbxCode" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ここにコードを貼り付け" style="flex:1;min-width:0;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:8px">
+        <button class="btn" data-act="pasteCode">📋 貼り付け</button></div>
+      ${ui.msg ? `<div class="banner warn" style="text-align:left;margin-top:10px">${esc(ui.msg)}</div>` : ''}
+      <button class="btn primary big" style="margin-top:10px" data-act="codeLogin">② ログインする</button>
+      <p class="hint" style="margin-top:12px">ホーム画面のアイコンから開いたときは、この方法でログインします。1回ログインすれば、次からは出ません。</p></div>`;
+    return;
+  }
+  if (ui.phase === 'login'){
+    app.innerHTML = !DBX_APP_KEY && !TEST ? `<div class="center"><h2>準備中です</h2><p class="hint">事務所の設定がまだ終わっていません。</p></div>`
+      : `<div class="center"><h2 style="margin-top:10px">セリオ（施術者用）</h2>
+        <p>自分の予定を見たり、〇×表・日報などの書類を作ったりできます。</p>
+        <p class="hint">はじめに1回だけ、Dropbox にログインします。<br>（パソコンで Dropbox に使っているのと同じアカウントです）</p>
+        ${ui.msg ? `<div class="banner warn" style="text-align:left">${esc(ui.msg)}</div>` : ''}
+        <button class="btn primary big" data-act="login">Dropboxでログイン</button>
+        <p class="hint" style="margin-top:16px">パスワードは Dropbox の画面で入れます。このページには残りません。</p></div>`;
+    return;
+  }
+  if (ui.phase === 'pick'){
+    app.innerHTML = `<div class="card"><b>どのフォルダを使いますか？</b><div class="hint">施術者は自分の名前のフォルダ、事務所の人は「事務所」を選んでください</div>
+      ${ui.choices.map((c, i) => `<button class="btn big" style="margin-top:8px;text-align:left" data-act="pick" data-v="${i}">${isOffice(c) ? '🏢 事務所（ルート表を見るだけ）' : '👤 ' + esc((c.split('/')[1] || c).replace(/^（セリオ）⇔\d+\s*/, '')) + 'さんの画面（〇×・書類など）'}${c === cfg.base ? '　✓今' : ''}</button>`).join('')}</div>${cfg.base && data ? '<button class="btn" style="margin-top:10px" data-act="swBack">◀ もどる</button>' : ''}`;
+    return;
+  }
+  if (ui.phase === 'error'){
+    app.innerHTML = `<div class="banner warn">${esc(ui.msg)}</div><button class="btn big" data-act="retry">もう一度</button>
+      <button class="btn danger big" style="margin-top:10px" data-act="logout">ログアウト</button>`;
+    return;
+  }
+  if (!logged){ app.innerHTML = `<div class="center"><span class="spin"></span><p class="hint">${esc(ui.msg || '読み込み中…')}</p></div>`; return; }
+  const ob = cfg.choices && cfg.choices.length > 1 && !cfg.office ? `<div class="banner" style="display:flex;align-items:center;gap:8px;background:#fff6dd;border-color:#e8c766"><span style="flex:1">🏢 事務所で <b>${esc(meName() || (cfg.base.split('/')[1] || '').replace(/^（セリオ）⇔\d+\s*/, ''))}さん</b> の画面を使っています（入力すると本人の分に入ります）</span><button class="btn" data-act="swPick">切り替え</button></div>` : '';
+  { const b = document.getElementById('dnBadge'), n = ui.tab === 'doui' ? 0 : dnUnseen().length; if (b){ b.textContent = n || ''; b.style.cssText = n ? 'position:absolute;top:4px;right:calc(50% - 26px);background:#c0392b;color:#fff;border-radius:10px;min-width:18px;padding:0 5px;font:700 12px/18px sans-serif' : ''; b.parentNode.style.position = 'relative'; } }
+  app.innerHTML = ob + (ui.tab === 'set' ? viewSet() : ui.tab === 'doui' ? viewDoui() + douiHTML() : viewPlan() + sheetHTML() + douiHTML());
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab]'); if (t && t.closest('#tabs')){
+    if (t.dataset.tab === 'docs'){ if (!cfg.staff) return toast('先に ↻ で最新にしてください'); location.href = 'docs.html'; return; }
+    ui.tab = t.dataset.tab; render(); scrollTo(0, 0); return; }
+  const d = e.target.closest('[data-day]'); if (d){ ui.day = d.dataset.day; render(); return; }
+  const v = e.target.closest('.v[data-rp]'); if (v && !ui.sheet && !e.target.closest('[data-act]')){ if (!data.docs) return toast('書類のデータがまだ届いていません'); ui.sheet = { rpid:v.dataset.rp, ds:ui.day, step:'main' }; render(); return; }
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  const k = a.dataset.act;
+  if (k === 'reload') return loadAll(false);
+  if (k === 'retry'){ ui.phase = 'start'; return start(); }
+  if (ACT[k]) ACT[k](a.dataset.v);
+});
+$('#reload').onclick = () => loadAll(false);
+// 画面に戻ってきたら、2分以上たっていれば読み直す
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.phase === 'ready' && (!data || Date.now() - data.at > 120000)) loadAll(true); });
+
+async function start(){
+  render();
+  try {
+    await finishLogin();
+    if (!TEST && !auth().refresh){
+      const pk = jget(K.pkce) || {};   // コードでログインの途中（Dropbox を見ている間に画面が読み直された）→ 貼り付ける画面に戻す
+      if (IOS_APP && pk.code && pk.url && Date.now() - (pk.at || 0) < 30 * 60000){ ui.authUrl = pk.url; ui.phase = 'code'; return render(); }
+      ui.phase = 'login'; return render(); }
+    if (location.hash === '#pick' && cfg.base){   // 事務所のルート表の「👤 施術者の画面」から（前に選んだ一覧がなければ探し直す）
+      history.replaceState(null, '', location.pathname);
+      if (!(cfg.choices && cfg.choices.length > 1)){ ui.msg = 'フォルダを探しています…'; render(); const found = await findFolders(); if (found.length > 1){ cfg = { ...cfg, choices:found }; jset(K.cfg, cfg); } }
+      if (cfg.choices && cfg.choices.length > 1){ ui.choices = cfg.choices; ui.phase = 'pick'; return render(); }
+      if (cfg.office){ toast('施術者のフォルダが見つかりません'); return toRoute(); }
+    }
+    if (!cfg.base){
+      ui.msg = 'フォルダを探しています…'; render();
+      const found = await findFolders();
+      if (!found.length){ ui.phase = 'error'; ui.msg = 'セリオのフォルダ（施術者は「（セリオ）⇔番号 名前」の中の「■セリオアプリ」、事務所の人は「（セリオ）■事務　」）が見つかりません。パソコンで Dropbox にログインしているのと同じアカウントか確かめて、事務所に連絡してください。'; return render(); }
+      if (found.length > 1){ ui.phase = 'pick'; ui.choices = found; return render(); }
+      cfg = isOffice(found[0]) ? { base:found[0], office:true } : { base:found[0] }; jset(K.cfg, cfg);
+    }
+    if (cfg.office) return toRoute();   // 事務所スタッフ：ルート表を見るだけのページへ
+    if (data) ui.phase = 'ready';   // まず前回の分を出して、裏で最新にする
+    await loadAll(true);
+  } catch(e){
+    if (e instanceof NeedLogin){ ui.phase = 'login'; }
+    else if (data){ ui.phase = 'ready'; toast(e.message); }
+    else { ui.phase = 'error'; ui.msg = e.message; }
+    render();
+  }
+}
+start();
+</script>
+</body>
+</html>
