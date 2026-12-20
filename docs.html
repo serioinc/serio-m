@@ -2582,9 +2582,9 @@ function viewCal(){
   return `<div class="toolbar">${months.map(m => `<button class="${m === ui.scm ? 'primary' : ''}" data-act="calM" data-v="${m}">${+m.slice(5)}月</button>`).join('')}</div>
     <div class="toolbar" style="flex-wrap:wrap">${list.map(x => `<button class="${x.key === ui.sck ? 'primary' : ''}" data-act="calK" data-v="${esc(x.key)}" style="font-size:16px">${esc(x.title)}${x.asOf ? ' <b style="color:#d1242f">●</b>' : ''}</button>`).join('')}</div>
     <div style="font-size:16px;margin:4px 0 8px">${monthLabel(c.mk)}のカレンダー（${d(c.fixed)} に事務所で確定）${c.asOf ? `　<b style="color:#d1242f">● ${d(c.asOf)} に変更がありました</b>` : ''}
-      <button data-act="calPrint" style="margin-left:10px">🖨 このカレンダーを印刷</button></div>
+      <button data-act="calPrint" style="margin-left:10px">🖨 この表を印刷</button></div>
     <iframe id="calFrame" title="施設カレンダー" style="width:100%;height:820px;border:0;border-radius:10px;background:#e9ecef"></iframe>
-    <div class="hint" style="margin-top:8px;font-size:15px">事務所で作った、施設にお渡しするカレンダーです（見るだけです）。自分が行く施設・個人宅の分が出ます。<b style="color:#d1242f">●</b>は、確定のあとに変わった所があるカレンダーです。<br><b>翌月の休み予定は、15日までに事務所へ伝えてください。</b>翌月分のカレンダーは、20日ごろ事務所で確定してから施設に配ります。確定すると、ここで見られます。（〇×表などの提出の締切＝その月の最終施術日とは別です）</div>`;
+    <div class="hint" style="margin-top:8px;font-size:15px">事務所で作った、施設・個人の方にお渡しする表です（見るだけです）。施設は曜日ごとの予定表、個人の方は月のカレンダーです。自分が行く所の分だけ出ます。<b style="color:#d1242f">●</b>は、確定のあとに変わった所がある表です。<br><b>翌月の休み予定は、15日までに事務所へ伝えてください。</b>翌月分のカレンダーは、20日ごろ事務所で確定してから施設に配ります。確定すると、ここで見られます。（〇×表などの提出の締切＝その月の最終施術日とは別です）</div>`;
 }
 function connectNote(){
   if (Sync.state === 'on') return '';
@@ -2644,7 +2644,7 @@ function viewOfficeHome(){
   return `<div class="home office"><h2>セリオ 事務所　<span class="hint" style="font-size:16px">${now.getMonth() + 1}月${now.getDate()}日(${wd})</span></h2>
     ${offReqCard()}${jcNoticeCard()}${monNoticeCard()}${staffMsgCard()}
     ${go('route', '📅', 'ルート表', '施術者ごとの週の予定を見る・直す')}
-    ${go('fac', '🗓', '施設の予定表', '施設ごとの予定表・月のカレンダー')}
+    ${go('fac', '🗓', '施設の予定表', '施設の予定表・個人のカレンダー')}
     ${go('offs', '🏖', '休み予定', offs == null ? '施術者の休みと振替' : offs ? `これからの休み ${offs} 件` : 'これからの休みはありません')}
     ${card('maru', '⭕', '〇×表', `${pm}月分の提出　${subN} / ${ths.length} 人`, subN < ths.length && now.getDate() <= 10)}
     ${card('nippo', '📝', '個人日報', nLeft ? `${pm}月分　あと ${nLeft} 人` : `${pm}月分　✅ 全員できています`, false)}

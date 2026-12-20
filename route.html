@@ -100,17 +100,7 @@ main{padding:12px 16px 40px}
 .travel.short{color:var(--danger);border-color:var(--danger);font-weight:700;background:var(--danger-soft)}
 .blk.h{white-space:normal;word-break:break-all;line-height:13px;padding:2px 3px;border-left-width:1px;border-top-width:3px;font-size:11px;text-overflow:clip}
 
-/* 日別ルート */
-.route{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
-.route h3{margin:0 0 8px;font-size:14px}
-.route-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px 18px}
-.route-day h4{margin:0 0 4px;font-size:13px;border-bottom:1px solid var(--line);padding-bottom:3px}
-.route-day ol{margin:0;padding-left:0;list-style:none;font-size:12.5px}
-.route-day li{display:flex;gap:6px;padding:2px 0}
-.route-day li .t{color:var(--muted);width:78px;flex:none;font-variant-numeric:tabular-nums}
-.route-day li .f{font-weight:700;padding:0 5px;border-radius:3px}
-.route-day li.mv{color:var(--muted);font-size:11.5px;padding-left:84px}
-.route-day li.mv.short{color:var(--danger);font-weight:700}
+
 
 /* 表 */
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
@@ -201,6 +191,7 @@ table.tt .tt-time{background:#f6f7f9;font-weight:700;white-space:nowrap;vertical
 .xs-head{display:flex;align-items:baseline;justify-content:space-between;margin:0 .2em .7em}
 .xs-head h2{margin:0;font-size:1.45em;font-weight:700}
 .xs-head span{font-size:1.3em;font-weight:700}
+.xs-head .xs-asof{font-size:1em;color:#c00000;margin-left:1.2em}
 table.xs{width:100%;border-collapse:collapse;table-layout:fixed;border:2.2px solid #000}
 table.xs th,table.xs td{border:1px solid #000;text-align:center;vertical-align:middle;padding:.15em .1em}
 table.xs .dl{border-left:2.2px solid #000}
@@ -216,7 +207,7 @@ table.xs td.dei,.xs-legend .dei{background:#F9CBCB;-webkit-print-color-adjust:ex
 .xs-chg{line-height:1.65}.xs-chg-h{margin-bottom:.1em}
 .xs-chg b{font-weight:700}.xs-chg span{font-weight:700}
 .xs-closed{color:#FF0000;font-weight:700;margin-left:1.5em}
-.xs-tree{width:8.5em;flex:none;margin-right:2em}
+.xs-tree{width:8.5em;aspect-ratio:354/308;flex:none;margin-right:2em}
 .xs-foot{margin-top:.6em;font-size:1.3em;font-weight:700;letter-spacing:.05em}
 .hc{margin-top:.7em}
 .hc h4{margin:0 0 .25em;font-size:1.05em}
@@ -224,13 +215,14 @@ table.xs td.dei,.xs-legend .dei{background:#F9CBCB;-webkit-print-color-adjust:ex
 .hc-closed{margin-top:.2em;font-weight:700}
 .hc-foot{margin-top:.6em;color:#333}
 .fpage .fp-in{display:block}
+.fpage *{box-sizing:border-box}
 .fpage .tt-run,.fpage .tt-t{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 /* ===== 月間カレンダー（個人用カレンダー(R8).xlsx と同じ見た目） ===== */
 .cal-wrap{overflow:auto;background:#e9ecef;border-radius:10px;padding:12px}
 .cp-asof{position:absolute;right:0;top:2mm;width:38mm;text-align:right;font-size:15pt;font-weight:700;color:#c00000}
 .cal-fix{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 10px;padding:10px 14px;border:1px solid #d0d7e2;border-radius:8px;background:#f6f8fa;line-height:1.6}
 .cal-fix.on{background:#eef9f0;border-color:#9fd6aa}
-.cal-wrap .cpage{box-shadow:0 2px 10px rgba(0,0,0,.15);margin:0 auto}
+.cal-wrap .ppage{box-shadow:0 2px 10px rgba(0,0,0,.15);margin:0 auto}
 .ppage.cpage{font-family:"Meiryo","Yu Gothic",sans-serif;color:#595959;display:flex;flex-direction:column}
 .cp-head{position:relative;height:19mm;flex:none}
 .cp-month{position:absolute;left:0;top:0;width:78mm;height:15mm;background:#C6E0B4;color:#000;font-size:24pt;display:flex;align-items:center;padding-left:2.5mm}
@@ -242,23 +234,13 @@ table.xs td.dei,.xs-legend .dei{background:#F9CBCB;-webkit-print-color-adjust:ex
 .cc.alt{background:#F2F2F2}
 .cc.hol{background:#F8CBAD}
 .cd{text-align:center;font-weight:700;font-size:20pt;line-height:1.25;flex:none}
-.cpage.dense .cd{font-size:12pt;line-height:1.15;text-align:left;padding-left:1.2mm}
-.cpage.dense .cp-items{padding:0 .6mm .4mm}
 .cd.sun{color:#FF0000}.cd.sat{color:#0070C0}.cd.out{color:#BFBFBF}
 .cp-items{flex:1;min-height:0;overflow:hidden;text-align:center;font-weight:700;font-size:17pt;line-height:1.2;padding:0 1mm .8mm}
-.cp-items.fac{font-size:12pt;text-align:left;font-weight:600;line-height:1.3}
 .cp-items .ci-hol{font-size:18pt;text-align:center}
 .cp-items .ci-sm{font-size:.6em}
-.cp-items .ci-off{color:#C00000}
-.cp-items .ci-run{margin-bottom:.15em}
-.cp-items .ci-t{font-size:.72em;font-weight:400;color:#777;margin-right:.35em}
-.cp-items .nm{display:inline-block;white-space:nowrap;font-weight:700;color:#222;margin-right:.45em}
-.cp-items .ci-off .nm,.cp-items .ci-off .ci-t{color:#C00000;text-decoration:line-through;text-decoration-thickness:.06em}
-.cp-items .ci-off .ci-t{text-decoration:none;font-weight:700}
 .cc.cfoot{grid-column:3 / span 5;background:#fff;padding:1mm 4mm;justify-content:center}
 .cf1{display:flex;justify-content:space-around;font-size:18pt}
 .cf2{font-size:12pt;font-weight:700;margin-top:2mm}
-.cf3{font-size:9pt;margin-top:.5mm}
 
 /* ===== 休み予定（カレンダー） ===== */
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-left:1px solid var(--line);border-top:1px solid var(--line);background:#fff}
@@ -986,7 +968,7 @@ const Dist = {
   // 書類作成アプリ（施術者用）にも、確定した施設カレンダーを置く（その人が行く施設・個人の分だけ）
   async sendCal(f, d){
     let doc = null; try { doc = await walkDir(f.dir, DOCS_PATH); } catch(e){ return; }
-    const out = { at:Date.now(), therapist:d.therapist || '', css:calCSS(), fit:fitCalCells.toString() + '\n' + fitCalPage.toString(), calendars:d.calendars || [] };
+    const out = { at:Date.now(), therapist:d.therapist || '', css:calCSS(), fit:[fitCalCells, fitCalPage, fitFacPage].map(String).join('\n') + `\ndocument.querySelectorAll('img.xs-tree').forEach(e => { e.src = '${TREE_IMG}'; });`, calendars:d.calendars || [] };
     const sig = JSON.stringify(out.calendars), k = f.dirName + '|cal';
     if (this.sigs[k] === sig) return;
     const fh = await doc.getFileHandle(CAL_FILE, { create:true });
@@ -1027,16 +1009,17 @@ function staffCalendars(t){
     : S.visits.some(v => { if (v.therapist !== t) return false; const p = P.get(v.patientId); return p && !isInactive(p) && handoutOf(p.facility) === k.slice(2); });
   for (const mk of months) for (const k of (ks => [...ks.f, ...ks.p])(calKeys(mk))) if (goes(k)){
     const p = k.startsWith('p:') ? P.get(k.slice(2)) : null;
-    out.push({ mk, key:k, title:p ? handoutName(p) : k.slice(2), html:calendarPage(k, mk), fixed:S.calFix[mk].at, asOf:calUpd(k, mk) });
+    out.push({ mk, key:k, title:p ? handoutName(p) : k.slice(2), html:calendarPage(k, mk).split(TREE_IMG).join(''), fixed:S.calFix[mk].at, asOf:calUpd(k, mk) });
   }
   return out;
 }
+const treeIn = h => h.replace('class="xs-tree" src=""', () => `class="xs-tree" src="${TREE_IMG}"`);
 const DOCS_PATH = [STAFF_APP_DIR, SYS_DIR, '書類作成'], CAL_FILE = '施設カレンダー.json';
 // 施設カレンダーの見た目（このアプリのCSSから、カレンダーの分だけ取り出す）
 function calCSS(){
   const out = [];
   for (const sh of document.styleSheets){ let rs; try { rs = sh.cssRules; } catch(e){ continue; }
-    for (const r of rs) if (r.selectorText && /\.(ppage|cpage|cp-|cc|cd|cf\d|ci-|nm)\b/.test(r.selectorText)) out.push(r.cssText); }
+    for (const r of rs) if (r.selectorText && /\.(ppage|cpage|cp-|cc|cd|cf\d|ci-|fpage|xs|dei)\b/.test(r.selectorText)) out.push(r.cssText); }
   return out.join('\n');
 }
 const distSig = d => { const { meta, ...r } = d || {}; return JSON.stringify(r); };
@@ -1111,9 +1094,9 @@ function viewStaffCal(){
   return `<div class="dchips">${months.map(m => `<button class="${m === ui.scm ? 'on' : ''}" data-act="sCalM" data-v="${m}">${+m.slice(5)}月</button>`).join('')}</div>
     <div class="toolbar"><div class="chips">${list.map(x => `<button class="chip ${x.key === ui.sck ? 'on' : ''}" data-act="sCalK" data-v="${esc(x.key)}" style="font-size:16px;padding:6px 14px">${esc(x.title)}${x.asOf ? ' <b style="color:#d1242f">●</b>' : ''}</button>`).join('')}</div></div>
     <div class="s-offs">${monthLabel(c.mk)}のカレンダー（${md(c.fixed)} に事務所で確定）${c.asOf ? `　<b style="color:#d1242f">● ${md(c.asOf)} に変更がありました</b>` : ''}</div>
-    <div class="cal-wrap">${c.html}</div>
-    <div style="margin-top:12px"><button data-act="sCalPrint">🖨 このカレンダーを印刷</button></div>
-    <div class="hint" style="margin-top:10px;font-size:15px">事務所で作った、施設にお渡しするカレンダーです（見るだけです）。<b style="color:#d1242f">●</b>は、確定のあとに変わった所です。<br><b>翌月の休み予定は、15日までに事務所へ伝えてください。</b>翌月分のカレンダーは、20日ごろ事務所で確定してから施設に配ります。確定すると、ここで見られます。（〇×表などの提出の締切＝その月の最終施術日とは別です）</div>`;
+    <div class="cal-wrap">${treeIn(c.html)}</div>
+    <div style="margin-top:12px"><button data-act="sCalPrint">🖨 この表を印刷</button></div>
+    <div class="hint" style="margin-top:10px;font-size:15px">事務所で作った、施設・個人の方にお渡しする表です（見るだけです）。施設は曜日ごとの予定表、個人の方は月のカレンダーです。<b style="color:#d1242f">●</b>は、確定のあとに変わった所です。<br><b>翌月の休み予定は、15日までに事務所へ伝えてください。</b>翌月分のカレンダーは、20日ごろ事務所で確定してから施設に配ります。確定すると、ここで見られます。（〇×表などの提出の締切＝その月の最終施術日とは別です）</div>`;
 }
 function viewStaffOffs(){
   const td = todayStr();
@@ -1296,20 +1279,10 @@ function mZoomOpen(){
     s = Math.min(6, Math.max(innerWidth / W, s * (b.dataset.z === '+' ? 1.4 : 1 / 1.4))); set(); a.scrollLeft = cx * W * s - a.clientWidth / 2; a.scrollTop = cy * H * s - a.clientHeight / 2; });
   document.body.appendChild(z); set();
 }
-// 施設の予定表：1枚に収まる文字の大きさを探す（事務所の印刷 doPrint と同じやり方）
-function mFitFac(pg){
-  const inner = pg.firstElementChild; let fs = 16;
-  pg.style.fontSize = fs + 'pt';
-  const cells = [...pg.querySelectorAll('table.xs .xs-day th, table.xs .xs-t th, table.xs .xs-n td')];
-  while (fs > 5 && (inner.offsetHeight > pg.clientHeight || inner.scrollWidth > pg.clientWidth + 1 || cells.some(e => e.scrollWidth > e.clientWidth + 1))){ fs -= .25; pg.style.fontSize = fs + 'pt'; }
-  const tm = pg.querySelector('table.xs .xs-tm');
-  if (tm){ let k = 1; tm.style.fontSize = ''; while (k > .55 && [...tm.children].some(e => e.scrollWidth > e.clientWidth + 1)){ k -= .03; tm.style.fontSize = k + 'em'; } }
-}
 // 描いたあと：カレンダーの文字を収め、スマホの幅に合わせて縮める
 function mAfter(m){
   const w = m.querySelector('.m-cal'); if (!w) return;
   fitCalCells(m);
-  const fp = w.querySelector('.fpage'); if (fp) mFitFac(fp);
   const pg = w.querySelector('.ppage'), inn = w.querySelector('.m-calin'), s = w.clientWidth / pg.offsetWidth;
   inn.style.transform = `scale(${s})`; inn.style.height = '0'; w.style.height = pg.offsetHeight * s + 30 + 'px';
 }
@@ -1673,27 +1646,8 @@ function viewTherapist(issues){
       <button data-act="printOne">🖨 ${esc(t)}を印刷</button>
       <button data-act="printAll">🖨 全員分を印刷</button>
     </div>
-    ${gridHTML(cols, range, issues.bad, 130)}
-    ${routeListHTML(t, mine, nDays)}`;
+    ${gridHTML(cols, range, issues.bad, 130)}`;   // 表の下の「日別ルート」の一覧はなくした（本人 2026-12-20）
 }
-function routeListHTML(t, mine, nDays){
-  let h = `<div class="route"><h3>${esc(t)} の日別ルート</h3><div class="route-days">`;
-  for (let d = 0; d < nDays; d++){
-    const vs = mine.filter(v => v.day === d);
-    const runs = runsOf(vs), moves = movesOf(vs);
-    h += `<div class="route-day"><h4>${DAYS[d]}曜</h4><ol>`;
-    if (!runs.length) h += `<li class="hint">予定なし</li>`;
-    runs.forEach((r, i) => {
-      if (i){ const m = moves.find(x => x.toId === r.firstId);
-        if (m && (m.need !== 0 || m.short)) h += `<li class="mv ${m.short?'short':''}">↓ 移動 ${m.need != null ? m.need + '分' : '（未登録）'}${m.short ? `　⚠ 空きは${m.gap}分` : ''}</li>`; }
-      const c = facColor(r.fac);
-      h += `<li><span class="t">${fmt(r.start)}–${fmt(r.end)}</span><span><span class="f" style="background:${c.bg};color:${c.ink}">${esc(r.fac)}</span> ${r.ps.map(esc).join('、')}</span></li>`;
-    });
-    h += `</ol></div>`;
-  }
-  return h + `</div></div>`;
-}
-
 /* ---- 曜日別（全員） ---- */
 function viewDay(issues){
   const d = ui.day;
@@ -2099,19 +2053,7 @@ function therapistPage(t){
 }
 function doPrint(html){
   const pa = $('#printArea'); pa.innerHTML = html;
-  if (pa.querySelector('.cpage')){ pa.style.cssText = 'display:block;position:absolute;left:-20000px;top:0'; fitCalCells(pa); pa.style.cssText = ''; }
-  if (pa.querySelector('.fpage')){                 // 施設の予定表：1枚に収まる文字の大きさを探す
-    pa.style.cssText = 'display:block;position:absolute;left:-20000px;top:0';
-    pa.querySelectorAll('.fpage').forEach(pg => {
-      const inner = pg.firstElementChild; let fs = 16;
-      pg.style.fontSize = fs + 'pt';
-      const cells = [...pg.querySelectorAll('table.xs .xs-day th, table.xs .xs-t th, table.xs .xs-n td')];   // 担当者名・名前がマスからはみ出さないこと
-      while (fs > 5 && (inner.offsetHeight > pg.clientHeight || inner.scrollWidth > pg.clientWidth + 1 || cells.some(e => e.scrollWidth > e.clientWidth + 1))){ fs -= .25; pg.style.fontSize = fs + 'pt'; }
-      const tm = pg.querySelector('table.xs .xs-tm');   // 時刻の行は、列が細いときだけその行の字を小さくする
-      if (tm){ let k = 1; tm.style.fontSize = ''; while (k > .55 && [...tm.children].some(e => e.scrollWidth > e.clientWidth + 1)){ k -= .03; tm.style.fontSize = k + 'em'; } }
-    });
-    pa.style.cssText = '';
-  }
+  if (pa.querySelector('.cpage,.fpage')){ pa.style.cssText = 'display:block;position:absolute;left:-20000px;top:0'; fitCalCells(pa); pa.style.cssText = ''; }
   setTimeout(() => window.print(), 50);
 }
 
@@ -2215,19 +2157,19 @@ function facilityChangesHTML(runs, mk){
   const closed = offs.filter(o => !o.therapist).map(o => `※${zen(mdj(o.from))}${o.to ? '～' + zen(mdj(o.to)) + 'まで' : 'は'}${esc(o.note || '休業')}`).join('　');
   return `<div class="xs-chg"><div class="xs-chg-h"><b>【変更＆休み予定】</b>${closed ? `<span class="xs-closed">${closed}</span>` : ''}</div>${rows}</div>`;
 }
-function facilitySheetHTML(fac, mk){
-  const runs = facilitySchedule(fac);
+function facilitySheetHTML(fac, mk, noStamp){
+  const runs = facilitySchedule(fac, mk), st = noStamp ? '' : calStamp('f:' + fac, mk);   // 確定のあとに変わったら「12.25現在」
   const notes = S.handoutLines.filter(l => /^※/.test(l)), foot = S.handoutLines.filter(l => !/^※/.test(l) && l.trim());
   const nDei = new Set(runs.flatMap(r => r.pts.filter(p => isDei(p, fac)).map(p => p.id))).size;
   return `<div class="xs-sheet">
-    <div class="xs-head"><h2>${esc(fac)}　様　施術予定表</h2><span>${reiwa(mk)}</span></div>
+    <div class="xs-head"><h2>${esc(fac)}　様　施術予定表</h2><span>${reiwa(mk)}${st ? `<span class="xs-asof">${esc(st)}</span>` : ''}</span></div>
     ${facilityTableHTML(runs, fac)}
     <div class="xs-under"><div>${notes.map(l => `<div>${esc(l)}</div>`).join('')}</div>
       ${nDei ? `<div class="xs-legend"><span class="dei"></span>ディ（${nDei}名）</div>` : ''}</div>
     <div class="xs-bottom">${facilityChangesHTML(runs, mk)}<img class="xs-tree" src="${TREE_IMG}" alt=""></div>
     <div class="xs-foot">${foot.map(l => `<div>${esc(l)}</div>`).join('')}</div></div>`;
 }
-const facilityPage = (fac, mk) => `<div class="ppage fpage"><div class="fp-in">${facilitySheetHTML(fac, mk)}</div></div>`;
+const facilityPage = (fac, mk, noStamp) => `<div class="ppage fpage"><div class="fp-in">${facilitySheetHTML(fac, mk, noStamp)}</div></div>`;
 function viewFacility(){
   ui.facMode ||= 'tt';
   ui.month ||= monthKey(new Date());
@@ -2235,14 +2177,14 @@ function viewFacility(){
   const months = [-1,0,1,2,3].map(n => shiftMonth(cur, n));
   if (!months.includes(ui.month)) months.push(ui.month);
   const modes = `<div class="toolbar"><div class="chips">
-      <button class="chip ${ui.facMode === 'tt' ? 'on' : ''}" data-act="facMode" data-v="tt">施術予定表（今までのExcelと同じ形）</button>
-      <button class="chip ${ui.facMode === 'cal' ? 'on' : ''}" data-act="facMode" data-v="cal">カレンダー（月ごと・施設／個人）</button></div></div>`;
+      <button class="chip ${ui.facMode === 'tt' ? 'on' : ''}" data-act="facMode" data-v="tt">施設（施術予定表）</button>
+      <button class="chip ${ui.facMode === 'cal' ? 'on' : ''}" data-act="facMode" data-v="cal">個人（月のカレンダー）</button></div></div>`;
   const monthSel = `<label>月 <select data-act="month">${months.sort().map(m => `<option value="${m}" ${m === ui.month ? 'selected' : ''}>${monthLabel(m)}</option>`).join('')}</select></label>`;
   if (ui.facMode === 'cal') return modes + viewCalendar(monthSel);
-  const facs = facilityNames();
-  if (!facs.length) return modes + `<div class="panel empty">予定のある施設がありません。</div>`;
+  const facs = facilityNames(ui.month);
+  if (!facs.length) return modes + `<div class="toolbar">${monthSel}</div><div class="panel empty">予定のある施設がありません。</div>`;
   if (!facs.includes(ui.fac)) ui.fac = facs[0];
-  const chips = facs.map(n => `<button class="chip ${n === ui.fac ? 'on' : ''}" data-act="pickF" data-v="${esc(n)}">${esc(n)}</button>`).join('');
+  const chips = facs.map(n => `<button class="chip ${n === ui.fac ? 'on' : ''}" data-act="pickF" data-v="${esc(n)}">${esc(n)}${calUpd('f:' + n, ui.month) ? ' <b style="color:#d1242f">●</b>' : ''}</button>`).join('');
   return modes + `<div class="toolbar"><div class="chips">${chips}</div></div>
     <div class="toolbar">
       ${monthSel}
@@ -2251,10 +2193,12 @@ function viewFacility(){
       <button data-act="printFac">🖨 ${esc(ui.fac)}を印刷</button>
       <button data-act="printFacAll">🖨 全施設を印刷</button>
     </div>
+    ${calFixBox()}
     <div class="panel fac-sheet">${facilitySheetHTML(ui.fac, ui.month)}</div>`;
 }
 
-/* ---- 月間カレンダー（施設ごと・個人ごと）：「個人用カレンダー(R8).xlsx」と同じ見た目 ---- */
+/* ---- 月間カレンダー（個人だけ）：「個人用カレンダー(R8).xlsx」と同じ見た目 ----
+   施設は月ごとを作らず、週の「施術予定表」だけ（本人 2026-12-20） */
 // 個人＝施設の設定が「個人ごとのカレンダーにする」の施設にいる患者
 function individualPatients(mk){
   return S.patients.filter(p => !isInactive(p) && !(mk && finBefore(p, mk)) && handoutOf(p.facility) === null && S.visits.some(v => v.patientId === p.id))
@@ -2296,52 +2240,39 @@ function calendarCells(runs, mk){
   cells.forEach(c => c.items.sort((a, b) => a.r.start - b.r.start));
   return cells;
 }
-function calendarPageHTML(title, runs, mk, mode, contact, stamp){
+function calendarPageHTML(title, runs, mk, contact, stamp){
   const cells = calendarCells(runs, mk), dd = s => +s.slice(8);
-  const lines = S.handoutLines, clinic = lines.find(l => !/^※/.test(l)) || '', notes = lines.filter(l => /^※/.test(l));
+  const lines = S.handoutLines, clinic = lines.find(l => !/^※/.test(l)) || '';
   const [cName, ...cRest] = clinic.split(/[\s　]+/);
   let g = '';
   cells.forEach((c, i) => {
-    const allOff = mode === 'p' && c.items.length && c.items.every(x => x.off);
+    const allOff = c.items.length && c.items.every(x => x.off);
     let body = '';
     if (c.closed || allOff){
       body = `<div class="ci-hol">休</div>` + (allOff ? c.items.filter(x => x.off.sub).map(x => `<div class="ci-sm">${dd(x.off.sub)}日に振替</div>`).join('') : '');
-    } else if (mode === 'p'){
-      body = c.items.filter(x => !x.off).map(x => `<div>${fmt(x.r.start)}〜${x.sub ? `<div class="ci-sm">${dd(x.sub.from)}日の振替</div>` : ''}</div>`).join('');
     } else {
-      // 施設：その日に施術する患者名を主役に（時刻は小さく。休みの人は赤で「休み→振替日」）
-      const nm = names => names.map(n => `<span class="nm">${esc(n)}</span>`).join('');
-      // 同じ時刻の人は1行にまとめる
-      const groups = [];
-      for (const x of c.items){
-        const label = x.off ? `休み${x.off.sub ? `→${dd(x.off.sub)}日` : ''}` : fmt(x.r.start) + (x.sub ? ' 振替' : '');
-        const g = groups.find(g => g.label === label && g.off === !!x.off);
-        if (g) g.names.push(...x.r.names); else groups.push({ label, off: !!x.off, names:[...x.r.names] });
-      }
-      body = groups.map(g => `<div class="ci-run ${g.off ? 'ci-off' : ''}"><span class="ci-t">${g.label}</span>${nm(g.names)}</div>`).join('');
+      body = c.items.filter(x => !x.off).map(x => `<div>${fmt(x.r.start)}〜${x.sub ? `<div class="ci-sm">${dd(x.sub.from)}日の振替</div>` : ''}</div>`).join('');
     }
     const color = !c.inMonth ? 'out' : c.dow === 0 ? 'sun' : c.dow === 6 ? 'sat' : '';
-    g += `<div class="cc ${Math.floor(i / 7) % 2 ? 'alt' : ''} ${c.closed || allOff ? 'hol' : ''}"><div class="cd ${color}">${c.day}</div><div class="cp-items ${mode === 'f' ? 'fac' : ''}">${body}</div></div>`;
+    g += `<div class="cc ${Math.floor(i / 7) % 2 ? 'alt' : ''} ${c.closed || allOff ? 'hol' : ''}"><div class="cd ${color}">${c.day}</div><div class="cp-items">${body}</div></div>`;
   });
   g += `<div class="cc cfoot"><div class="cf1"><span>${esc(cName || '')}</span><span>${esc(cRest.join(' '))}</span></div>
-    ${mode === 'p' ? `<div class="cf2">施術者連絡先（${esc(contact || '　　　　')}）：</div>` : notes.map(n => `<div class="cf3">${esc(n)}</div>`).join('')}</div>`;
+    <div class="cf2">施術者連絡先（${esc(contact || '　　　　')}）：</div></div>`;
   return `<div class="ppage cpage">
     <div class="cp-head"><div class="cp-month">${+mk.slice(0,4)}年${+mk.slice(5)}月</div><div class="cp-name"><span>${esc(title)}</span><span>様</span></div>${stamp ? `<div class="cp-asof">${esc(stamp)}</div>` : ''}</div>
     <div class="cp-dows">${'日月火水木金土'.split('').map(d => `<div>${d}曜日</div>`).join('')}</div>
     <div class="cp-grid">${g}</div></div>`;
 }
+// お渡しする表1枚：個人＝月間カレンダー、施設＝週の施術予定表
 function calendarPage(key, mk, noStamp){
-  const st = noStamp ? '' : calStamp(key, mk);
-  if (key.startsWith('p:')){
-    const p = P.get(key.slice(2)); if (!p) return '';
-    const runs = finBefore(p, mk) ? [] : patientRuns(p);
-    return calendarPageHTML(p.name.replace(SEI_MARK, '').trim(), runs, mk, 'p', [...new Set(runs.map(r => r.therapist))].join('・'), st);
-  }
-  return calendarPageHTML(key.slice(2), facilitySchedule(key.slice(2), mk), mk, 'f', '', st);
+  if (!key.startsWith('p:')) return facilityPage(key.slice(2), mk, noStamp);
+  const p = P.get(key.slice(2)); if (!p) return '';
+  const runs = finBefore(p, mk) ? [] : patientRuns(p);
+  return calendarPageHTML(p.name.replace(SEI_MARK, '').trim(), runs, mk, [...new Set(runs.map(r => r.therapist))].join('・'), noStamp ? '' : calStamp(key, mk));
 }
 /* ---- 確定（毎月20日ごろ施設に出す）と、その後の変更の「○.○現在」 ----
    確定したときの中身（sigs）と今の中身がちがうカレンダーには、変わった日を「12.25現在」のように入れる。 */
-const calSig = (key, mk) => { const h = calendarPage(key, mk, true); let x = 0; for (let i = 0; i < h.length; i++) x = (x * 31 + h.charCodeAt(i)) | 0; return String(x); };
+const calSig = (key, mk) => { const h = calendarPage(key, mk, true).split(TREE_IMG).join(''); let x = 0; for (let i = 0; i < h.length; i++) x = (x * 31 + h.charCodeAt(i)) | 0; return String(x); };
 const calUpd = (key, mk) => { const f = (S.calFix || {})[mk]; return f && f.upd && f.upd[key] ? f.upd[key].at : ''; };
 const asOf = ds => `${+ds.slice(5, 7)}.${+ds.slice(8)}現在`;
 const calStamp = (key, mk) => { const at = calUpd(key, mk); return at ? asOf(at) : ''; };
@@ -2352,6 +2283,10 @@ function calStampAll(){
   for (const mk of months){
     const keys = calKeys(mk), all = [...keys.f, ...keys.p];
     const f = S.calFix[mk]; f.sigs ||= {}; f.upd ||= {};
+    if (f.v !== 2){   // 施設が月のカレンダーだったころに確定した分：作りが変わっただけで「現在」を付けない（もう付いている分は残す）
+      for (const k of all){ const sg = calSig(k, mk); if (f.upd[k]) f.upd[k].sig = sg; else f.sigs[k] = sg; }
+      f.v = 2; continue;
+    }
     for (const k of all){
       const sg = calSig(k, mk);
       if (f.sigs[k] === sg){ delete f.upd[k]; continue; }
@@ -2361,52 +2296,53 @@ function calStampAll(){
 }
 function calFixNow(mk){
   const keys = calKeys(mk);
-  S.calFix = { ...S.calFix, [mk]:{ at:todayStr(), sigs:Object.fromEntries([...keys.f, ...keys.p].map(k => [k, calSig(k, mk)])), upd:{} } };
+  S.calFix = { ...S.calFix, [mk]:{ at:todayStr(), sigs:Object.fromEntries([...keys.f, ...keys.p].map(k => [k, calSig(k, mk)])), upd:{}, v:2 } };
 }
 const calKeys = mk => ({ f: facilityNames(mk).map(n => 'f:' + n), p: individualPatients(mk).map(p => 'p:' + p.id) });
-function viewCalendar(monthSel){
-  const keys = calKeys(ui.month), all = [...keys.f, ...keys.p];
-  if (!all.length) return `<div class="panel empty">予定のある施設・個人がありません。</div>`;
-  if (!all.includes(ui.calKey)) ui.calKey = all[0];
-  const chip = (k, label) => `<button class="chip ${k === ui.calKey ? 'on' : ''}" data-act="pickCal" data-v="${esc(k)}">${esc(label)}${calUpd(k, ui.month) ? ' <b style="color:#d1242f">●</b>' : ''}</button>`;
+// 確定の枠（施設の施術予定表と、個人のカレンダーをまとめて）
+function calFixBox(){
+  const keys = calKeys(ui.month), all = [...keys.f, ...keys.p], ml = monthLabel(ui.month);
   const fx = S.calFix[ui.month], upd = fx ? all.filter(k => calUpd(k, ui.month)) : [];
-  const fixBox = fx
-    ? `<div class="cal-fix on">✅ <b>${monthLabel(ui.month)}のカレンダーは ${md(fx.at)} に確定しました。</b>${upd.length ? `その後に変わった所が <b>${upd.length}件</b> あります（<b style="color:#d1242f">●</b>の所。カレンダーの右上に「○.○現在」が入ります）。` : 'その後の変更はありません。'}施術者のアプリでも見られます。
+  return fx
+    ? `<div class="cal-fix on">✅ <b>${ml}の予定表は ${md(fx.at)} に確定しました。</b>${upd.length ? `その後に変わった所が <b>${upd.length}件</b> あります（<b style="color:#d1242f">●</b>の所。予定表の右上に「○.○現在」が入ります）。` : 'その後の変更はありません。'}施術者のアプリでも見られます。
         <span class="spacer"></span>${upd.length ? `<button class="primary" data-act="printCalUpd">🖨 変わった所だけ印刷（${upd.length}枚）</button>` : ''}<button data-act="calUnfix">確定を取り消す</button></div>`
-    : `<div class="cal-fix">${monthLabel(ui.month)}のカレンダーは、まだ確定していません。施設に出すときに「確定」を押してください。確定のあとに休みなどが変わると、変わった所に「○.○現在」が入ります。施術者のアプリには、確定した月だけ届きます。
-        <span class="spacer"></span><button class="primary" data-act="calFix">✅ ${monthLabel(ui.month)}を確定する</button></div>`;
-  const cur = ui.calKey.startsWith('p:') ? P.get(ui.calKey.slice(2)).name.replace(SEI_MARK, '').trim() : ui.calKey.slice(2);
-  return `<div class="toolbar"><span class="hint" style="min-width:3em">施設</span><div class="chips">${keys.f.map(k => chip(k, k.slice(2))).join('')}</div></div>
-    <div class="toolbar"><span class="hint" style="min-width:3em">個人</span><div class="chips">${keys.p.map(k => { const p = P.get(k.slice(2)); return chip(k, p.name.replace(SEI_MARK, '').trim()); }).join('') || '<span class="hint">個人の方はいません（設定・データの施設で「個人ごとのカレンダーにする」を選ぶと、ここに出ます）</span>'}</div></div>
+    : `<div class="cal-fix">${ml}の予定表は、まだ確定していません。施設・個人の方に出すときに「確定」を押してください（施設と個人をまとめて確定します）。確定のあとに休みなどが変わると、変わった所に「○.○現在」が入ります。施術者のアプリには、確定した月だけ届きます。
+        <span class="spacer"></span><button class="primary" data-act="calFix">✅ ${ml}を確定する</button></div>`;
+}
+function viewCalendar(monthSel){
+  const ks = calKeys(ui.month).p;
+  if (!ks.length) return `<div class="toolbar">${monthSel}</div><div class="panel empty">個人の方はいません（設定・データの施設で「個人ごとのカレンダーにする」を選ぶと、ここに出ます）</div>`;
+  if (!ks.includes(ui.calKey)) ui.calKey = ks[0];
+  const nm = k => P.get(k.slice(2)).name.replace(SEI_MARK, '').trim();
+  return `<div class="toolbar"><div class="chips">${ks.map(k => `<button class="chip ${k === ui.calKey ? 'on' : ''}" data-act="pickCal" data-v="${esc(k)}">${esc(nm(k))}${calUpd(k, ui.month) ? ' <b style="color:#d1242f">●</b>' : ''}</button>`).join('')}</div></div>
     <div class="toolbar">
       ${monthSel}
-      <span class="hint">お渡し用の月間カレンダーです（A4横1枚）。医院の休業は「休」、施術者の休みは個人なら「休」、施設なら「○○ 休み」と出ます。振替日には予定が移ります。</span>
+      <span class="hint">個人の方にお渡しする月のカレンダーです（A4横1枚）。医院の休業と施術者の休みは「休」と出ます。振替日には予定が移ります。</span>
       <span class="spacer"></span>
-      <button data-act="printCal">🖨 ${esc(cur)}様を印刷</button>
-      <button data-act="printCalF">🖨 施設を全部印刷</button>
-      <button data-act="printCalP" ${keys.p.length ? '' : 'disabled'}>🖨 個人を全部印刷</button>
+      <button data-act="printCal">🖨 ${esc(nm(ui.calKey))}様を印刷</button>
+      <button data-act="printCalP">🖨 個人を全部印刷</button>
     </div>
-    ${fixBox}
+    ${calFixBox()}
     <div class="cal-wrap">${calendarPage(ui.calKey, ui.month)}</div>`;
 }
-// カレンダーのマスに入りきらない文字を小さくする
+// 1枚に収まるように字の大きさを合わせる（施術者用の書類作成アプリにも、この3つをそのまま送る）
 function fitCalCells(root){
-  root.querySelectorAll('.cpage').forEach(pg => {
-    pg.classList.remove('dense'); fitCalPage(pg);
-    // 患者が多くて字が8ポイントより小さくなるときは、日付の数字を小さくして名前の場所を広げる
-    const el = pg.querySelector('.cp-items.fac'); if (el && parseFloat(el.style.fontSize) < 10.6){ pg.classList.add('dense'); fitCalPage(pg); }
+  root.querySelectorAll('.cpage').forEach(fitCalPage);
+  root.querySelectorAll('.fpage').forEach(fitFacPage);
+}
+function fitCalPage(pg){                          // 個人のカレンダー：マスに入りきらない字を小さくする
+  pg.querySelectorAll('.cp-items').forEach(el => {
+    el.style.fontSize = ''; let fs = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollHeight > el.clientHeight + 1 && fs > 6){ fs -= .5; el.style.fontSize = fs + 'px'; }
   });
 }
-function fitCalPage(pg){
-  {
-    const cells = [...pg.querySelectorAll('.cp-items')]; let min = Infinity;
-    cells.forEach(el => {
-      el.style.fontSize = ''; let fs = parseFloat(getComputedStyle(el).fontSize);
-      while (el.scrollHeight > el.clientHeight + 1 && fs > 6){ fs -= .5; el.style.fontSize = fs + 'px'; }
-      if (el.classList.contains('fac') && el.textContent.trim()) min = Math.min(min, fs);
-    });
-    if (min < Infinity) cells.filter(el => el.classList.contains('fac')).forEach(el => el.style.fontSize = min + 'px');   // 施設のマスは同じ大きさに
-  }
+function fitFacPage(pg){                          // 施設の予定表：1枚に収まる文字の大きさを探す
+  const inner = pg.firstElementChild; let fs = 16;
+  pg.style.fontSize = fs + 'pt';
+  const cells = [...pg.querySelectorAll('table.xs .xs-day th, table.xs .xs-t th, table.xs .xs-n td')];   // 担当者名・名前がマスからはみ出さないこと
+  while (fs > 5 && (inner.offsetHeight > pg.clientHeight || inner.scrollWidth > pg.clientWidth + 1 || cells.some(e => e.scrollWidth > e.clientWidth + 1))){ fs -= .25; pg.style.fontSize = fs + 'pt'; }
+  const tm = pg.querySelector('table.xs .xs-tm');   // 時刻の行は、列が細いときだけその行の字を小さくする
+  if (tm){ let k = 1; tm.style.fontSize = ''; while (k > .55 && [...tm.children].some(e => e.scrollWidth > e.clientWidth + 1)){ k -= .03; tm.style.fontSize = k + 'em'; } }
 }
 
 /* ---- 休み予定（カレンダー） ---- */
@@ -2695,15 +2631,14 @@ document.addEventListener('click', e => {
     else if (a === 'pickCal'){ ui.calKey = v; render(); }
     else if (a === 'printCal') doPrint(calendarPage(ui.calKey, ui.month));
     else if (a === 'printCalUpd'){ const k = calKeys(ui.month); doPrint([...k.f, ...k.p].filter(x => calUpd(x, ui.month)).map(x => calendarPage(x, ui.month)).join('')); }
-    else if (a === 'calFix'){ if (confirm(`${monthLabel(ui.month)}のカレンダーを確定しますか？\n\n・これから後に休みなどが変わると、変わった施設のカレンダーの右上に「○.○現在」が入ります。\n・施術者のアプリでも、この月のカレンダーが見られるようになります。`)) commit(() => calFixNow(ui.month), '確定しました'); }
+    else if (a === 'calFix'){ if (confirm(`${monthLabel(ui.month)}の予定表を確定しますか？（施設の施術予定表と、個人のカレンダー）\n\n・これから後に休みなどが変わると、変わった予定表の右上に「○.○現在」が入ります。\n・施術者のアプリでも、この月の予定表が見られるようになります。`)) commit(() => calFixNow(ui.month), '確定しました'); }
     else if (a === 'calUnfix'){ if (confirm(`${monthLabel(ui.month)}の確定を取り消しますか？\n（「○.○現在」が消え、施術者のアプリにも出なくなります）`)) commit(() => { const c = { ...S.calFix }; delete c[ui.month]; S.calFix = c; }, '確定を取り消しました'); }
     else if (a === 'sCalM'){ ui.scm = v; ui.sck = null; render(); }
     else if (a === 'sCalK'){ ui.sck = v; render(); }
-    else if (a === 'sCalPrint'){ const c = (S.calendars || []).find(x => x.mk === ui.scm && x.key === ui.sck); if (c) doPrint(c.html); }
-    else if (a === 'printCalF') doPrint(calKeys(ui.month).f.map(k => calendarPage(k, ui.month)).join(''));
+    else if (a === 'sCalPrint'){ const c = (S.calendars || []).find(x => x.mk === ui.scm && x.key === ui.sck); if (c) doPrint(treeIn(c.html)); }
     else if (a === 'printCalP') doPrint(calKeys(ui.month).p.map(k => calendarPage(k, ui.month)).join(''));
     else if (a === 'printFac') doPrint(facilityPage(ui.fac, ui.month));
-    else if (a === 'printFacAll') doPrint(facilityNames().map(f => facilityPage(f, ui.month)).join(''));
+    else if (a === 'printFacAll') doPrint(facilityNames(ui.month).map(f => facilityPage(f, ui.month)).join(''));
     else if (a === 'offMonth'){ ui.offMonth = shiftMonth(ui.offMonth, +v); render(); }
     else if (a === 'calDay') openOff(null, { from:v });
     else if (a === 'editOff') openOff(v);
