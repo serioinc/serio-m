@@ -385,7 +385,7 @@ body.in-hub{--headh:0px}
 .home.office .hcard.warn{border-color:var(--warn);background:var(--warn-soft)}
 .home h2{font-size:22px;margin:4px 0 6px}
 .hcard{display:flex!important;align-items:center;gap:18px;text-align:left;padding:20px 24px!important;border-radius:14px!important;background:#fff;border:2px solid var(--line2);cursor:pointer;width:100%}
-.hrow{display:flex;gap:10px;align-items:stretch;width:100%}.hrow .hcard{flex:1;min-width:0}
+.hrow{display:flex;gap:10px;align-items:stretch;width:100%}.hgap{height:22px;width:100%}.hrow .hcard{flex:1;min-width:0}
 .hck{flex:none;width:68px;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 4px!important;border-radius:14px!important;background:#fff;border:2px solid var(--line2);cursor:pointer}
 .hck i{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border:3px solid #8a97a3;border-radius:8px;font-style:normal;font-weight:700;font-size:24px;line-height:1;color:#fff;background:#fff}
 .hck small{font-size:14px;color:var(--muted)}.hck.on{border-color:var(--ok)}.hck.on i{background:var(--ok);border-color:var(--ok)}.hck.on small{color:var(--ok);font-weight:700}.hck:not(.on) i{color:var(--muted)}
@@ -2658,7 +2658,18 @@ function viewOfficeHome(){
 }
 /* ホームの上の3つの✓（本人 2026-12-19「一覧の時点でおわっているかを確認できるチェックボックス」）。今月の分で、月が変わると「まだ」にもどる。
    ルート表＝「変更なし」を伝えた・変更を送った／休み＝来月は「なし」と伝えた・送った休みで全部（offFin）／集金・回収＝全部の行が終わった・自分で終わりにした（colFin。あとから行が増えたら「まだ」にもどる） */
+/* 〇×表・個人日報・医師向け報告書・委託費にも「終わり」の✓（本人 2026-12-21）。その月の表の頭（jc head）に ckMaru など＝押した日を入れる。
+   個人日報・医師向け報告書は全員できていれば自動で「終わり」、委託費は事務所に提出すると「終わり」（自分では押せない） */
+const homeMk = tab => tab === 'nippo' ? ui.month : tab === 'doctor' ? ui.dmonth : tab === 'pay' ? payStaffMonth() : monthKey(new Date());
+const HCK = { maru:'ckMaru', nippo:'ckNippo', doctor:'ckDoctor' };
 function homeCk(tab){
+  if (HCK[tab] || tab === 'pay'){
+    const mk = homeMk(tab), h = jcSum(mk, STAFF).h, man = !!h[HCK[tab]];
+    if (tab === 'maru'){ const sub = !!subOf(STAFF, mk); return { mk, sub, on:sub || man }; }
+    if (tab === 'nippo'){ const list = nippoTargets(), left = list.filter(p => !nippoOf(p.id, mk)).length; return { mk, none:!list.length, auto:!!list.length && !left, left, on:!!list.length && (!left || man) }; }
+    if (tab === 'doctor'){ const D = simpleDoctorLists(mk), left = D.late.length + D.due.length; return { mk, none:!left && !D.made.length, auto:!left && !!D.made.length, left, on:!!(left || D.made.length) && (!left || man) }; }
+    const q = payReq(mk); return { mk, sub:!!(q && q.sub), on:!!(q && q.sub) };
+  }
   const mk = monthKey(new Date()), x = jcSum(mk, STAFF), h = x.h;
   if (tab === 'rt') return { on:!!(h.route || x.rchg.length), sent:x.rchg.length };
   if (tab === 'offreq') return { on:!!(x.offs.length ? h.offFin : h.offNone), sent:x.offs.length };
@@ -2666,6 +2677,16 @@ function homeCk(tab){
   return { none:!rows.length, auto:rows.length && !open.length, on:!!rows.length && (!open.length || (!!h.colFin && open.every(id => ok.has(id)))), open };
 }
 function homeCkTap(tab){
+  if (HCK[tab] || tab === 'pay'){
+    const c = homeCk(tab), m = +c.mk.slice(5), k = HCK[tab], t = { maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書' }[tab], set = (v, msg) => jcSetHead(c.mk, STAFF, { [k]:v }, msg);
+    if (tab === 'pay') return c.sub ? toast(`${m}月分の委託費は事務所に提出してあるので「終わり」です`) : confirm(`委託費は、事務所に提出すると「終わり」になります。\n「委託費の請求」を開きますか？`) && (ui.tab = 'pay', render(), true);
+    if (tab === 'maru' && c.sub) return toast(`${m}月分は提出済みなので「終わり」です`);
+    if (c.none) return toast(tab === 'nippo' ? `${m}月分の対象の患者さんはいません` : `${m}月末が締切の報告書はありません`);
+    if (c.auto) return toast(`全員できているので「終わり」です`);
+    if (c.on) return set('', '「まだ」にもどしました');
+    if (c.left) return confirm(`${m}月分の${t}は、まだの人が ${c.left}人います。\n「終わり」にしますか？`) && set(todayStr(), '「終わり」にしました');
+    return confirm(`${m}月分の${t}を「終わり」にしますか？\n（このあとも直せます。月末の提出は、ホームのいちばん下から）`) && set(todayStr(), '「終わり」にしました');
+  }
   const mk = monthKey(new Date()), m = +mk.slice(5), nm = +shiftMonth(mk, 1).slice(5), c = homeCk(tab), set = (p, msg) => jcSetHead(mk, STAFF, p, msg);
   if (tab === 'rt'){
     if (c.sent) return toast('変更を事務所に送ってあるので「終わり」です');
@@ -2686,7 +2707,7 @@ function viewHome(){
   const mk = ui.month, list = nippoTargets(), left = list.filter(p => !nippoOf(p.id, mk)).length;
   const D = simpleDoctorLists(ui.dmonth), dleft = D.late.length + D.due.length;
   const card = (tab, ic, title, sub, todo) => `<button class="hcard" data-tab="${tab}"><span class="ic">${ic}</span><span><b>${title}</b><span class="sub ${todo ? 'todo' : ''}">${sub}</span></span><span class="go">›</span></button>`;
-  const ckCard = (tab, ...r) => { const c = homeCk(tab), t = { rt:'ルート表の確認', offreq:'休みの連絡', col:'集金・回収' }[tab];
+  const ckCard = (tab, ...r) => { const c = homeCk(tab), t = { rt:'ルート表の確認', offreq:'休みの連絡', col:'集金・回収', maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書', pay:'委託費の請求' }[tab];
     return `<div class="hrow ${c.on ? 'on' : ''}"><button class="hck ${c.on ? 'on' : ''}" data-act="homeCk" data-v="${tab}" role="checkbox" aria-checked="${c.on ? 'true' : 'false'}" aria-label="${t} 終わった"><i>${c.none ? 'ー' : c.on ? '✓' : ''}</i><small>${c.none ? 'なし' : c.on ? '終わり' : 'まだ'}</small></button>${card(tab, ...r)}</div>`; };
   return `<div class="home"><h2>${esc(STAFF)}さん、おつかれさまです</h2>${connectNote()}${jcMemoHTML(monthKey(new Date()))}
     ${HUB ? '<button class="hcard" data-act="hubGo" data-v="route"><span class="ic">📅</span><span><b>予定（ルート表）</b><span class="sub">自分の訪問予定を見る</span></span><span class="go">›</span></button>' : ''}
@@ -2695,13 +2716,13 @@ function viewHome(){
     ${ckCard('offreq', '✉', '休みの連絡', (() => { const n = S.offreq.filter(r => r.th === STAFF && !r.done && !r.cancel).length; const x = jcSum(monthKey(new Date()), STAFF), nm = +shiftMonth(monthKey(new Date()), 1).slice(5);
       return [x.offs.length ? `${nm}月の休み ${x.offs.length}件を送りました` : x.h.offNone ? `${nm}月は「休みなし」と伝えました` : `${nm}月の休みを事務所に送ります（15日の午前中まで）`, n ? `事務所の確認待ち ${n}件` : ''].filter(Boolean).join('・'); })(), !homeCk('offreq').on)}
     ${ckCard('col', '📥', '集金・回収', colHomeSub(), !homeCk('col').none && !homeCk('col').on)}
-    ${card('maru', '⭕', '〇×表をつける', '施術した日に 〇、お休みの日に ×')}
-    ${card('nippo', '📝', '個人日報を作る', list.length ? (left ? `${+mk.slice(5)}月分　あと ${left} 人` : `${+mk.slice(5)}月分　✅ 全員できています`) : '対象の患者さんはいません', left)}
-    ${card('doctor', '🩺', '医師向け報告書を作る', dleft ? `${+ui.dmonth.slice(5)}月末が締切　あと ${dleft} 人` : `${+ui.dmonth.slice(5)}月末の締切　✅ ありません`, dleft)}
-    ${(() => { const n = S.mon.filter(monWait).length; return card('mon', '🩺', '問診シート（体験会）', n ? `📨 事務所から ${n}件 届いています（未記入）` : '体験会のときに書いて、事務所に送ります', n); })()}
-    ${card('end', '🏁', '終了を報告する', (() => { const n = S.patients.filter(p => p.active && p.end && p.end.fromStaff && p.endReport && !p.endReport.ok).length; return n ? `事務所の確認待ち ${n} 件` : '逝去・退所などで終わった方を事務所に知らせます'; })())}
-    ${(() => { if (!S.payMine || payStaffOff()) return ''; const mk = payStaffMonth(), q = payReq(mk);
-      return card('pay', '💴', '委託費の請求', q && q.sub ? `${+mk.slice(5)}月分　✅ 事務所に提出しました（${mdS(q.sub.at)}）` : `${+mk.slice(5)}月分　内訳を確かめて事務所に提出します`, !(q && q.sub)); })()}
+${ckCard('maru', '⭕', '〇×表をつける', (() => { const c = homeCk('maru'); return c.sub ? `${+c.mk.slice(5)}月分は提出済みです` : '施術した日に 〇、お休みの日に ×'; })(), !homeCk('maru').on)}
+${ckCard('nippo', '📝', '個人日報を作る', list.length ? (left ? `${+mk.slice(5)}月分　あと ${left} 人` : `${+mk.slice(5)}月分　✅ 全員できています`) : '対象の患者さんはいません', left && !homeCk('nippo').on)}
+${ckCard('doctor', '🩺', '医師向け報告書を作る', dleft ? `${+ui.dmonth.slice(5)}月末が締切　あと ${dleft} 人` : `${+ui.dmonth.slice(5)}月末が締切の人は ありません`, dleft && !homeCk('doctor').on)}
+${(() => { if (!S.payMine || payStaffOff()) return ''; const mk = payStaffMonth(), q = payReq(mk);
+      return ckCard('pay', '💴', '委託費の請求', q && q.sub ? `${+mk.slice(5)}月分　✅ 事務所に提出しました（${mdS(q.sub.at)}）` : `${+mk.slice(5)}月分　内訳を確かめて事務所に提出します`, !(q && q.sub)); })()}
+${card('end', '🏁', '終了を報告する', (() => { const n = S.patients.filter(p => p.active && p.end && p.end.fromStaff && p.endReport && !p.endReport.ok).length; return n ? `事務所の確認待ち ${n} 件` : '逝去・退所などで終わった方を事務所に知らせます'; })())}
+${(() => { const n = S.mon.filter(monWait).length; return '<div class="hgap"></div>' + card('mon', '📋', '問診シート（体験会）', n ? `📨 事務所から ${n}件 届いています（未記入）` : '体験会のときに書いて、事務所に送ります', n); })()}
     <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。新しい担当の方が出ていないときや、担当の患者さんがちがうときは、事務所に連絡してください。</div>
     <div style="margin-top:18px">${submitCard()}</div></div>`;   // 提出のボタンは一番下（本人 2026-12-18）
 }
@@ -5639,7 +5660,8 @@ if (STAFF){ $('#roleTag').innerHTML = ` <span class="tag" style="font-size:13px;
   tabs.querySelectorAll('button').forEach(b => { if (!SIMPLE_TABS.includes(b.dataset.tab)) b.style.display = 'none'; });
   const lb = { maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書', consent:'📄 同意書', pay:'💴 委託費の請求', settings:'設定' };
   for (const [k, t] of Object.entries(lb)){ const b = tabs.querySelector(`[data-tab="${k}"]`); if (b) b.firstChild.textContent = t + ' '; }
-  for (const k of ['home', 'rt', 'offreq', 'col', 'maru', 'nippo', 'doctor', 'mon', 'end', 'pay', 'consent', 'cal', 'settings']){ const b = tabs.querySelector(`[data-tab="${k}"]`); if (b) tabs.append(b); }   // 並び（本人 2026-12-19）
+  for (const k of ['home', 'rt', 'offreq', 'col', 'maru', 'nippo', 'doctor', 'pay', 'end', 'mon', 'consent', 'cal', 'settings']){ const b = tabs.querySelector(`[data-tab="${k}"]`); if (b) tabs.append(b); }   // 並び（本人 2026-12-19、12-21 委託費の下に終了の報告・問診シート）
+  { const b = tabs.querySelector('[data-tab="mon"]'); if (b) b.style.marginLeft = '18px'; }   // 問診シートは少しあける
   document.querySelector('.head-right a[href*="使い方ガイド"]')?.remove();
   ui.tab = 'home';
 }
