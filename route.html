@@ -832,7 +832,7 @@ const Sync = {
       for await (const [name] of this.dir.entries()) if (this.isConflict(name)) { conflict = true; break; }
       if (f.lastModified !== this.lastMod || conflict || this.ver > this.synced) await this.sync();
     } catch(e){ await this.sync(); }
-    if (VIEW && this.state === 'on' && !this.busy && await LineOffs.read(this.dir).catch(() => false)) await this.sync();
+    // LINEからの休みの取り込みは止めている（本人 2026-12-21「ラインとの接続は今は行わないので削除」）。再開するときは LineOffs.pull() をここで呼ぶ
   },
   isConflict: name => name !== DATA_FILE && name.startsWith('ルート表データ') && name.endsWith('.json') && /競合|conflict/i.test(name),
   async sync(){
@@ -843,8 +843,7 @@ const Sync = {
       const v0 = this.ver;
       try {
         const r = await this.readFile(DATA_FILE), bad = staffMismatch(r.data); if (bad) throw new Error(bad);
-        if (VIEW) await LineOffs.read(this.dir).catch(() => {});
-        const d = VIEW ? LineOffs.apply(normalize(r.data)) : normalize(r.data), changed = JSON.stringify(d) !== JSON.stringify(S);
+        const d = normalize(r.data), changed = JSON.stringify(d) !== JSON.stringify(S);
         if (changed){ S = d; reindex(); persist(); }
         this.lastMod = r.mod; this.synced = v0; this.lastSync = Date.now(); this.err = ''; this.state = 'on';
         if (changed) this.refresh();
@@ -2361,11 +2360,10 @@ function viewOffs(){
   }
   const rows = list.map(o => `<tr class="click" data-act="editOff" data-v="${o.id}"><td>${offFlagTag(o)}${esc(offDates(o))}</td>
     <td>${esc(o.therapist || '全員（医院の休業）')}</td><td>${o.sub ? '振替あり' + (hasSubT(o) ? '（' + fmt(+o.subStart) + '〜）' : '') : o.part || (o.therapist ? '休み' : '')}${o.pids && o.pids.length ? '<br><span class="hint">' + esc(offWho(o)) + '</span>' : ''}</td><td>${esc(o.note || '')}</td></tr>`).join('');
-  return lineUnknownBox() + `<div class="toolbar">
+  return `<div class="toolbar">
       <button data-act="offMonth" data-v="-1">◀</button><b style="font-size:16px;min-width:7em;text-align:center">${monthLabel(mk)}</b><button data-act="offMonth" data-v="1">▶</button>
       <span class="spacer"></span>
-      <button data-act="offImport" class="primary">📋 LINEの文章から読み取る</button>
-      <button data-act="newOff">＋ 休みを登録</button>
+      <button data-act="newOff" class="primary">＋ 休みを登録</button>
     </div>
     <div class="toolbar"><span class="hint">日付をクリック＝その日に休みを登録　休みをクリック＝変更・削除。ここに入れた休みは「施設の予定表」の【変更＆休み予定】に自動で入ります。</span></div>
     <div class="cal">${cal}</div>
