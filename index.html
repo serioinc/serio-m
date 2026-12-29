@@ -446,6 +446,9 @@ const ACT = {
 /* ---------- 〇×表：予定を押して〇×をつける（パソコンの〇×表と同じ記録。×には理由も残す） ---------- */
 const WHY = ['通院のため', '施術者都合', '入院', '体調不良', '施設立ち入り不可（インフル・コロナ）'];
 const LONG = ['入院', '施設立ち入り不可（インフル・コロナ）'];   // 期間を選べる理由
+// その他＝自由に書ける理由（本人 2026-12-29）。「その他（書いた内容）」の形で残す。まず石坂さんだけ。全員に出すときは othOn を () => true にする
+const OTH = 'その他', OTH_MAX = 40, othOn = () => /^石坂/.test(meName());
+const othText = w => { const m = /^その他（([\s\S]*)）$/.exec(w || ''); return m ? m[1] : ''; };
 const PERIOD = [[0, 'その日だけ'], [7, '1週間程度'], [14, '2週間程度'], [21, '3週間程度'], [30, '1か月程度']];
 const sp = s => String(s || '').replace(/\s+/g, '');
 const nmKey = s => sp(s).replace(/[(（].*$/, '').replace(/髙/g, '高').replace(/[﨑嵜]/g, '崎').replace(/[邊邉]/g, '辺').replace(/惠/g, '恵').replace(/冨/g, '富').replace(/[澤]/g, '沢').replace(/[國]/g, '国').replace(/[廣]/g, '広').replace(/[齋齊斎]/g, '斉').replace(/濵/g, '浜').replace(/德/g, '徳').replace(/ヶ/g, 'ケ');
@@ -464,7 +467,7 @@ const afterEnd = (rp, ds) => !!(rp && endOf(rp) && endOf(rp) < ds);
 const dayKey = ds => String(+ds.slice(8));
 function markOf(pid, ds){ const r = (data.docs.maru || []).find(x => x.pid === pid && x.month === ds.slice(0, 7)), k = dayKey(ds);
   return r ? { m:r.d[k] || '', why:(r.why || {})[k] || '' } : { m:'', why:'' }; }
-const shortWhy = w => /^施設/.test(w) ? '立入不可' : /^施術者/.test(w) ? '都合' : w.replace(/のため$/, '').replace(/（.*$/, '').replace(/^体調不良$/, '体調');
+const shortWhy = w => othText(w) ? [...othText(w)].slice(0, 4).join('') : /^施設/.test(w) ? '立入不可' : /^施術者/.test(w) ? '都合' : w.replace(/のため$/, '').replace(/（.*$/, '').replace(/^体調不良$/, '体調');
 // この日の予定を全部〇（本人 2026-12-18「〇×表に一気に丸をつけるのではなく、その日の予定を入れる場面で本日全部〇のボタン」）
 // 休みの人・もう〇か×がついている人はそのまま
 function dayAllOTargets(ds, items){
@@ -537,8 +540,13 @@ function sheetHTML(){
   if (s.step === 'line') return wrap(`<div style="margin:12px 0 6px"><b>${s.cancel ? '休みを取り消しました' : '休みを入れました'}。LINEでも知らせますか？</b></div><div class="hint">LINEが開いたら、送り先のグループを選んで送ってください。</div>
     <div class="ltx">${esc(s.text)}</div>${lineBtn(s.text)}<button class="btn big" data-act="shClose" style="width:100%;margin-top:8px">知らせない</button>`);
   if (s.step === 'why') return wrap((cur.m === '×' ? now + `<div style="margin-top:8px">${lineBtn(offText(rp, [s.ds], cur.why))}</div>` : now) + `<div style="margin:14px 0 8px"><b>× の理由を選んでください</b></div>
-    <div class="why">${WHY.map(w => `<button data-act="shWhy" data-v="${esc(w)}" class="${cur.m === '×' && cur.why.startsWith(w) ? 'on' : ''}">${esc(w)}${LONG.includes(w) ? ' <span class="hint">（期間を選べます）</span>' : ''}</button>`).join('')}</div>
+    <div class="why">${WHY.map(w => `<button data-act="shWhy" data-v="${esc(w)}" class="${cur.m === '×' && cur.why.startsWith(w) ? 'on' : ''}">${esc(w)}${LONG.includes(w) ? ' <span class="hint">（期間を選べます）</span>' : ''}</button>`).join('')}${othOn() ? `<button data-act="shOth" class="${cur.m === '×' && cur.why.startsWith(OTH) ? 'on' : ''}">${OTH} <span class="hint">（自由に書けます）</span></button>` : ''}</div>
     <div style="display:flex;gap:8px;justify-content:space-between">${s.quick ? '<button class="btn" data-act="shClose">やめる</button>' : '<button class="btn" data-act="shBack">◀ もどる</button>'}${cur.m === '×' ? '<button class="btn danger" data-act="shClear">×を消す</button>' : ''}</div>`);
+  if (s.step === 'oth') return wrap(`<div style="margin:14px 0 8px"><b>× の理由を書いてください</b></div>
+    <input id="othIn" type="text" maxlength="${OTH_MAX}" autocomplete="off" enterkeyhint="done" value="${esc(s.oth || '')}" placeholder="例：ご家族と外出" style="width:100%;box-sizing:border-box;font-size:18px;padding:13px;border:1px solid #9aa8a3;border-radius:10px">
+    <div class="hint" style="margin:6px 0 12px">${OTH_MAX}文字まで。事務所の〇×表にも出ます。</div>
+    <button class="btn primary big" data-act="shOthOk" style="width:100%;margin-bottom:8px">この理由で × をつける</button>
+    <button class="btn" data-act="shBack">◀ もどる</button>`);
   if (s.step === 'per') return wrap(`<div style="margin:14px 0 4px"><b>${esc(s.why)}：どのくらいの期間ですか？</b></div>
     <div class="hint">選ぶと、その間の訪問日にも × が入ります（もう〇がついている日はそのまま）。わからなければ「その日だけ」。</div>
     <div class="per">${PERIOD.map(([n, l]) => `<button data-act="shPer" data-v="${n}">${l}</button>`).join('')}</div>
@@ -692,11 +700,13 @@ async function saveMarkFor(rpid, dates, mark, why, msg){
 Object.assign(ACT, {
   shClose: () => { ui.sheet = null; render(); },
   shLine: () => setTimeout(() => { ui.sheet = null; render(); }, 400),   // リンクでLINEを開いてから閉じる
-  shBack: () => { ui.sheet.step = ui.sheet.step === 'per' ? 'why' : 'main'; render(); },
+  shBack: () => { ui.sheet.step = ui.sheet.step === 'per' || ui.sheet.step === 'oth' ? 'why' : 'main'; render(); },
   shO: () => { const s = ui.sheet; if (s.ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return; saveMark([s.ds], '〇', '', '〇をつけました'); },
   shSp: k => { const s = ui.sheet; if (s.ds > todayStr() && !confirm(`まだ先の日です。「${k}」をつけますか？`)) return; saveMark([s.ds], k, '', `「${k}」をつけました（1回と数えます）`); },
   shX: () => { ui.sheet.step = 'why'; render(); },
   shWhy: w => { const s = ui.sheet; if (LONG.includes(w)){ s.why = w; s.step = 'per'; return render(); } saveMark([s.ds], '×', w, `×（${w}）をつけました`); },
+  shOth: () => { const s = ui.sheet, rp = data.route.patients.find(p => p.id === s.rpid), cur = markOf(docsPid(rp), s.ds); s.oth ??= cur.m === '×' ? othText(cur.why) : ''; s.step = 'oth'; render(); const i = $('#othIn'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } },
+  shOthOk: () => { const s = ui.sheet, i = $('#othIn'), t = (i ? i.value : s.oth || '').replace(/\s+/g, ' ').trim(); if (!t){ toast('理由を書いてください'); if (i) i.focus(); return; } saveMark([s.ds], '×', `${OTH}（${t}）`, `×（${t}）をつけました`); },
   shPer: n => { const s = ui.sheet, rp = data.route.patients.find(p => p.id === s.rpid), d = +n, lab = (PERIOD.find(x => x[0] === d) || [])[1];
     const dates = d ? periodDates(rp, s.ds, d) : [s.ds], why = d ? `${s.why}（${lab}）` : s.why;
     if (dates.length > 1 && !confirm(`${mdw(dates[0])}〜${mdw(dates[dates.length - 1])} の訪問日 ${dates.length}日分に × （${why}）を入れますか？`)) return;
@@ -801,6 +811,9 @@ document.addEventListener('click', e => {
   if (k === 'retry'){ ui.phase = 'start'; return start(); }
   if (ACT[k]) ACT[k](a.dataset.v);
 });
+// 自由に書く理由：書きかけを覚えておく（画面が描き直されても消えない）。Enter（完了）でも決まる。変換中の Enter は数えない
+document.addEventListener('input', e => { if (e.target.id === 'othIn' && ui.sheet) ui.sheet.oth = e.target.value; });
+document.addEventListener('keydown', e => { if (e.target.id === 'othIn' && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); ACT.shOthOk(); } });
 $('#reload').onclick = () => loadAll(false);
 // 画面に戻ってきたら、2分以上たっていれば読み直す
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ui.phase === 'ready' && (!data || Date.now() - data.at > 120000)) loadAll(true); });
