@@ -2931,7 +2931,7 @@ if (STAFF){                                        // 施術者用：見る画�
   document.title = `セリオ 訪問ルート表（${STAFF}さん用）`; $('.brand').textContent = `セリオ 訪問ルート表（${STAFF}さん用）`;
   document.querySelectorAll('#tabs button').forEach(b => { if (!STAFF_TABS.includes(b.dataset.tab)) b.style.display = 'none'; });
   document.body.classList.add('simple');
-  $('#tabs [data-tab="therapist"]').textContent = '📅 予定'; $('#tabs [data-tab="offs"]').textContent = '休み'; $('#tabs [data-tab="facility"]').textContent = '🗓 施設カレンダー'; $('#tabs [data-tab="settings"]').textContent = '設定';
+  $('#tabs [data-tab="therapist"]').textContent = '📅 今日の訪問'; $('#tabs [data-tab="offs"]').textContent = '休み'; $('#tabs [data-tab="facility"]').textContent = '🗓 施設カレンダー'; $('#tabs [data-tab="settings"]').textContent = '設定';
   $('#undoBtn').style.display = 'none'; ui.tab = 'therapist'; ui.sdate = null;
 }
 if (VIEW){

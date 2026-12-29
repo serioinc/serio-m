@@ -2715,7 +2715,7 @@ function viewHome(){
   const ckCard = (tab, ...r) => { const c = homeCk(tab), t = { rt:'ルート表の確認', offreq:'休みの連絡', col:'集金・回収', maru:'〇×表', nippo:'個人日報', doctor:'医師向け報告書', pay:'委託費の請求' }[tab];
     return `<div class="hrow ${c.on ? 'on' : ''}"><button class="hck ${c.on ? 'on' : ''}" data-act="homeCk" data-v="${tab}" role="checkbox" aria-checked="${c.on ? 'true' : 'false'}" aria-label="${t} 終わった"><i>${c.none ? 'ー' : c.on ? '✓' : ''}</i><small>${c.none ? 'なし' : c.on ? '終わり' : 'まだ'}</small></button>${card(tab, ...r)}</div>`; };
   return `<div class="home"><h2>${esc(STAFF)}さん、おつかれさまです</h2>${connectNote()}${jcMemoHTML(monthKey(new Date()))}
-    ${HUB ? '<button class="hcard" data-act="hubGo" data-v="route"><span class="ic">📅</span><span><b>予定（ルート表）</b><span class="sub">自分の訪問予定を見る・その日の〇×をつける</span></span><span class="go">›</span></button>' : ''}
+    ${HUB ? '<button class="hcard" data-act="hubGo" data-v="route"><span class="ic">📅</span><span><b>今日の訪問</b><span class="sub">その日の予定を見て、〇×をつけます</span></span><span class="go">›</span></button>' : ''}
     ${(() => { const n = douiUnseen(); return n.length ? card('consent', '📄', '新しい同意書が届きました', n.map(x => esc(P.get(x.pid).name) + ' 様').join('・'), 1) : ''; })()}
     ${ckCard('rt', '🗺', 'ルート表の確認', rtHomeSub(), !homeCk('rt').on)}
     ${ckCard('offreq', '✉', '休みの連絡', (() => { const n = S.offreq.filter(r => r.th === STAFF && !r.done && !r.cancel).length; const x = jcSum(monthKey(new Date()), STAFF), nm = +shiftMonth(monthKey(new Date()), 1).slice(5);
@@ -2726,7 +2726,7 @@ ${ckCard('nippo', '📝', '個人日報を作る', list.length ? (left ? `${+mk.
 ${ckCard('doctor', '🩺', '医師向け報告書を作る', dleft ? `${+ui.dmonth.slice(5)}月末が締切　あと ${dleft} 人` : `${+ui.dmonth.slice(5)}月末が締切の人は ありません`, dleft && !homeCk('doctor').on)}
 ${(() => { if (!S.payMine || payStaffOff()) return ''; const mk = payStaffMonth(), q = payReq(mk);
       return ckCard('pay', '💴', '委託費の請求', q && q.sub ? `${+mk.slice(5)}月分　✅ 事務所に提出しました（${mdS(q.sub.at)}）` : `${+mk.slice(5)}月分　内訳を確かめて事務所に提出します`, !(q && q.sub)); })()}
-${card('newp', '➕', '新しい患者さんを登録する', (() => { const n = S.patients.filter(p => p.newP && !p.addedOk).length; return n ? `事務所の確認待ち ${n} 件` : '登録すると、〇×表と予定に出ます。事務所にも届きます'; })())}
+${card('newp', '➕', '新しい患者さんを登録する', (() => { const n = S.patients.filter(p => p.newP && !p.addedOk).length; return n ? `事務所の確認待ち ${n} 件` : '登録すると、〇×表と「今日の訪問」に出ます。事務所にも届きます'; })())}
 ${card('end', '🏁', '終了を報告する', (() => { const n = S.patients.filter(p => p.active && p.end && p.end.fromStaff && p.endReport && !p.endReport.ok).length; return n ? `事務所の確認待ち ${n} 件` : '逝去・退所などで終わった方を事務所に知らせます'; })())}
 ${(() => { const n = S.mon.filter(monWait).length; return '<div class="hgap"></div>' + card('mon', '📋', '問診シート（体験会）', n ? `📨 事務所から ${n}件 届いています（未記入）` : '体験会のときに書いて、事務所に送ります', n); })()}
     <div class="hint" style="text-align:center;margin-top:6px">書いた内容は自動で保存され、事務所に届きます。新しく始める方は「新しい患者さんを登録する」で登録できます。担当の患者さんがちがうときは、事務所に連絡してください。</div>
@@ -4029,7 +4029,7 @@ function viewNewP(){
       <div style="${B}"><b>ケアマネに日報を出しますか？</b><div class="chips" style="margin-top:6px">${chip(!!o.cm, 'npSet', 'cm|1', '出す')}${chip(!o.cm, 'npSet', 'cm|', '出さない')}</div></div>
       <div style="${B}"><b>事務所への連絡（あれば）</b><input type="text" data-np="note" value="${esc(o.note)}" placeholder="例）変形徒手矯正もあり、木曜だけ14時" style="${I}"></div>
       <button class="primary" data-act="npSend" style="font-size:18px;padding:12px 22px">${o.id ? '直した内容で登録する' : '登録する'}</button>${o.id ? ' <button data-act="npCancel" style="font-size:16px;padding:12px 16px">やめる</button>' : ''}
-      <div class="hint" style="font-size:15px;margin-top:10px">登録すると、〇×表と予定にすぐ出ます。<b>はじめて〇をつけた日は、自動で「新」になります。</b><br>病院・医師・同意書・ルート表は、事務所で入れます。</div></div>
+      <div class="hint" style="font-size:15px;margin-top:10px">登録すると、〇×表と「今日の訪問」にすぐ出ます。<b>はじめて〇をつけた日は、自動で「新」になります。</b><br>病院・医師・同意書・ルート表は、事務所で入れます。</div></div>
     ${list.length ? `<h3 style="margin:18px 0 6px">登録した方</h3>${list.map(p => `<div class="s-row"><div class="s-name">${esc(p.name)} 様<small>${esc(p.facility)}</small></div><div class="s-tags">${npText(p)}<br>${p.addedOk ? '<span class="tag ok">✓ 事務所で確認しました</span>' : '<span class="tag warn">事務所の確認待ち</span>'}</div>
       ${p.addedOk ? '' : `<button data-act="npEdit" data-v="${p.id}">直す</button> <button data-act="npUndo" data-v="${p.id}">取り消す</button>`}</div>`).join('')}` : ''}</div>`;
 }
@@ -4809,7 +4809,7 @@ function viewMaru(){
       ${STAFF ? '' : (() => { const e = mxAllPlan(list, mk); return `<button data-act="xAllOAll" ${e.days ? '' : 'disabled'} title="${e.days ? '表の全員（' + e.people + '名）の、訪問曜日で空いている日（合わせて' + e.days + 'マス）に〇を付けます。×の日はそのままです' : '予定日は、みんな〇か×が入っています'}">全員の予定日に〇</button>`; })()}
       <button data-act="xImport">Excelの〇×表を取り込む</button>
       <button class="primary" data-act="xSave" ${list.length ? '' : 'disabled'}>📄 Excelを作る（${monthLabel(mk)}）</button></div>
-    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。<b style="color:#7a2fa0">新</b>・<b style="color:#7a2fa0">終</b>は、表の上のボタンで入れます。薄い青のマス＝訪問曜日。ふだんはその日に〇を付けてください。${STAFF ? '「予定」の画面では、その日の予定を全部〇にするボタンも使えます。' : 'まとめて付けたいときは、右はしの「予定日に〇」（その人だけ）か、上の「全員の予定日に〇」で、訪問曜日の空いている日に〇が付きます（×の日はそのまま。先の日が入るときは確かめてから付けます）。'}名前を押すと、番号・区分・並び順などを直せます。<br>
+    <div class="hint" style="margin-top:6px">マスを押すと <b>〇</b>（施術した日）→ <b style="color:var(--danger)">×</b>（お休み）→ 空 の順に変わります。<b style="color:#7a2fa0">新</b>・<b style="color:#7a2fa0">終</b>は、表の上のボタンで入れます。薄い青のマス＝訪問曜日。ふだんはその日に〇を付けてください。${STAFF ? '「今日の訪問」の画面では、その日の予定を全部〇にするボタンも使えます。' : 'まとめて付けたいときは、右はしの「予定日に〇」（その人だけ）か、上の「全員の予定日に〇」で、訪問曜日の空いている日に〇が付きます（×の日はそのまま。先の日が入るときは確かめてから付けます）。'}名前を押すと、番号・区分・並び順などを直せます。<br>
       並び・施設名・番号・氏名の書き方は、取り込んだ〇×表のとおりです。Excelは「${MX_SUFFIX}」を付けた新しいファイルとして保存し、今までの〇×表のExcelは変更しません。</div></div>
   ${list.length ? `${mxLockedS(mk) ? '' : mxMkBar()}<div class="mxwrap"><table class="mx"><thead>
     <tr><th class="s1" colspan="2" rowspan="2">施設名</th><th class="s3" rowspan="2">登録番号</th><th class="s4" rowspan="2">氏名</th><th colspan="3" rowspan="2"></th><th rowspan="2">部位数</th><th>日</th>${days.map(d => `<th class="${wc(d)}">${d}</th>`).join('')}<th rowspan="2">回数</th><th rowspan="2" class="allo">まとめて</th></tr>
@@ -4896,7 +4896,7 @@ function mxWhyList(list, whys, mk){
     for (const d of Object.keys(w).filter(d => d0[d] === '×').sort((a, b) => a - b)) rows.push({ p, d:+d, w:w[d] }); }
   if (!rows.length) return '';
   const g = new Map(); for (const r of rows){ const k = r.p.id + '|' + r.w; if (!g.has(k)) g.set(k, { p:r.p, w:r.w, ds:[] }); g.get(k).ds.push(r.d); }
-  return `<div class="card" style="margin-top:10px"><b>× の理由（${monthLabel(mk)}）</b><span class="hint">　スマホの予定から × をつけたときに入ります</span>
+  return `<div class="card" style="margin-top:10px"><b>× の理由（${monthLabel(mk)}）</b><span class="hint">　「今日の訪問」から × をつけたときに入ります</span>
     <table class="list" style="margin-top:6px"><tbody>${[...g.values()].map(x => `<tr><td><b>${esc(mxName(x.p))}</b></td><td>${x.ds.map(d => +mk.slice(5) + '/' + d).join('・')}</td><td style="color:var(--danger)">${esc(x.w)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 // 予定日＝その月の、訪問曜日の日
