@@ -310,10 +310,19 @@ function slimRoute(d){
 }
 function slimDocs(d){
   const me = d.meta.staff, ps = (d.patients || []).filter(p => p.active !== false), ids = new Set(ps.map(p => p.id)), from = addDays(todayStr(), -70).slice(0, 7);
-  return { me, patients:ps.map(p => ({ id:p.id, name:p.name, facility:p.facility || '', routeId:p.routeId || '', end:(p.end && p.end.date) || '' })),
+  return { me, patients:ps.map(p => ({ id:p.id, name:p.name, facility:p.facility || '', routeId:p.routeId || '', end:(p.end && p.end.date) || '', ...(p.newP ? { nw:{ by:p.newP.by, from:p.newP.from || '', start:p.newP.start ?? null, end:p.newP.end ?? null, off:p.newP.off || 0, days:p.visitDays || [] } } : {}) })),
     maru:(d.maru || []).filter(r => ids.has(r.pid) && r.month >= from).map(r => ({ pid:r.pid, month:r.month, d:r.d || {}, why:r.why || {} })),
     doui:(d.douiMine || []).filter(x => ids.has(x.pid)),   // 新しく届いた同意書のお知らせ
     subm:(d.subm || []).filter(x => x.on && x.th === me).map(x => x.month) };   // 提出済みの月（〇×は直せない）
+}
+// 施術者が自分で登録して、まだルート表に入っていない患者さんを、予定に足す（本人 2026-12-29）。id は 'd:' + 書類の患者id
+function withNew(){
+  const R = data.route, D = data.docs; if (!R || !D) return;
+  R.patients = R.patients.filter(p => !p.nw); R.visits = R.visits.filter(v => !v.nw);
+  const on = new Set(R.visits.map(v => v.patientId)), live = R.patients.filter(p => on.has(p.id) && !p.status);
+  for (const p of D.patients){ if (!p.nw || live.some(r => r.id === p.routeId || nmKey(routeName(r.name)) === nmKey(p.name))) continue;
+    R.patients.push({ id:'d:' + p.id, name:p.name, yobi:'', facility:p.facility || '個人', status:'', fin:p.end || '', nw:1 });
+    for (const day of p.nw.days) R.visits.push({ patientId:'d:' + p.id, day, start:p.nw.start ?? 1439, end:p.nw.end ?? 1439, nt:p.nw.start == null, from:p.nw.from, note:'', nw:1 }); }
 }
 let cfg = jget(K.cfg) || {}, data = jget(K.cache) || null, busy = false;
 const ui = { tab:'plan', day:todayStr(), of:null, phase:'start', msg:'', choices:null };
@@ -345,7 +354,7 @@ async function loadAll(quiet){
   try {
     const [r, d] = await Promise.all([readJSON(ROUTE_FILE), readJSON(DOCS_FILE)]);
     if (!r && !d) throw new Error('予定も書類もまだ届いていません。事務所に連絡してください');
-    data = { at:Date.now(), route:r ? slimRoute(r.d) : null, docs:d ? slimDocs(d.d) : null };
+    data = { at:Date.now(), route:r ? slimRoute(r.d) : null, docs:d ? slimDocs(d.d) : null }; withNew();
     save(); ui.phase = 'ready'; if (!quiet) toast('最新にしました');
     const st = meName(); if (st && (cfg.staff !== st || !!cfg.test !== TEST)){ cfg = { ...cfg, staff:st, test:TEST }; jset(K.cfg, cfg); }
   } catch(e){
@@ -360,7 +369,7 @@ async function editDocs(op){
     if (!f) throw new Error('書類のデータが見つかりません。事務所に連絡してください');
     const d = f.d; d.maru ||= []; d.deleted ||= {};
     if (op(d) === false) return;
-    try { await B.put(cfg.base + DOCS_FILE, JSON.stringify(d), f.rev); data.docs = slimDocs(d); data.at = Date.now(); save(); return; }
+    try { await B.put(cfg.base + DOCS_FILE, JSON.stringify(d), f.rev); data.docs = slimDocs(d); withNew(); data.at = Date.now(); save(); return; }
     catch(e){ if (!e.conflict) throw e; await sleep(700 * (i + 1)); }
   }
   throw new Error('ほかの所で書き換え中でした。少し待ってからもう一度送ってください');
@@ -376,7 +385,7 @@ function dayPlan(ds){
   const closure = R.offs.find(o => !o.therapist && ds >= o.from && ds <= (o.to || o.from));
   const myOffs = R.offs.filter(o => o.therapist === me && ds >= o.from && ds <= (o.to || o.from));
   const items = [];
-  for (const v of R.visits){ if (v.day !== wdIx(ds)) continue; const p = P.get(v.patientId); if (!p || p.status) continue;
+  for (const v of R.visits){ if (v.day !== wdIx(ds) || (v.from && ds < v.from)) continue; const p = P.get(v.patientId); if (!p || p.status) continue;
     const off = myOffs.find(o => offHits(o, v) && (!(o.pids && o.pids.length) || o.pids.includes(p.id)));
     items.push({ ...v, p, off }); }
   for (const o of R.offs){ if (o.therapist !== me || o.sub !== ds) continue;   // 振替：休んだ日の分をこの日に
@@ -397,8 +406,8 @@ function viewPlan(){
   const banners = (closure ? `<div class="banner closed">🚫 ${esc(closure.note || '休業')}（医院の休み）</div>` : '')
     + (whole ? `<div class="banner warn">この日はお休みです${whole.sub ? `（振替 → ${mdw(whole.sub)}）` : ''}</div>` : '')
     + myOffs.filter(o => o !== whole).map(o => `<div class="banner warn">${o.part ? o.part + 'は' : ''}${o.pids && o.pids.length ? '一部の方が' : ''}お休み${o.sub ? `（振替 → ${mdw(o.sub)}）` : ''}</div>`).join('');
-  const list = items.map(x => `<div class="v ${x.off || (x.p.fin && x.p.fin < ds) ? 'off' : x.sub ? 'sub' : ''}" data-rp="${esc(x.p.id)}"><div class="t"><b>${fmt(x.start)}</b><small>〜 ${fmt(x.end)}</small></div>
-      <div style="min-width:0"><div class="nm">${esc(x.p.name)} 様${x.p.fin ? `<span class="tag off">${md(x.p.fin)} 終了</span>` : ''}${x.off ? '<span class="tag off">休み</span>' : x.sub ? `<span class="tag sub">振替（${md(x.sub.from)}の分）</span>` : ''}</div>
+  const list = items.map(x => `<div class="v ${x.off || (x.p.fin && x.p.fin < ds) ? 'off' : x.sub ? 'sub' : ''}" data-rp="${esc(x.p.id)}"><div class="t">${x.nt ? '<b style="font-size:15px">時間未定</b>' : `<b>${fmt(x.start)}</b><small>〜 ${fmt(x.end)}</small>`}</div>
+      <div style="min-width:0"><div class="nm">${esc(x.p.name)} 様${x.p.nw ? '<span class="tag sub">新しい方</span>' : ''}${x.p.fin ? `<span class="tag off">${md(x.p.fin)} 終了</span>` : ''}${x.off ? '<span class="tag off">休み</span>' : x.sub ? `<span class="tag sub">振替（${md(x.sub.from)}の分）</span>` : ''}</div>
       <div class="fac">${esc(x.p.facility || '')}</div>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}</div>${mkBadge(x.p, ds)}</div>`).join('');
   const up = data.route.offs.filter(o => (o.to || o.from) >= td).sort((a, b) => a.from < b.from ? -1 : 1).slice(0, 6);
   return `<div class="daynav"><button data-act="prev" aria-label="前の日">◀</button>
@@ -409,7 +418,7 @@ function viewPlan(){
     ${banners}${dayAllOBtn(ds, items)}${list || `<div class="empty">この日の予定はありません</div>`}
     ${up.length ? `<h3 style="font-size:16px;margin:18px 0 6px">これからのお休み</h3><div class="card">${up.map(o => `<div style="padding:4px 0">${o.therapist ? '' : '🚫 '}${mdw(o.from)}${o.to && o.to !== o.from ? '〜' + mdw(o.to) : ''}${o.part ? ' ' + o.part : ''}
       <span class="hint">${o.therapist ? (o.pids && o.pids.length ? '一部の方だけ' : 'お休み') : esc(o.note || '医院の休み')}${o.sub ? `・振替 → ${mdw(o.sub)}` : ''}</span></div>`).join('')}</div>` : ''}
-    <div class="hint" style="margin-top:12px">右の 〇 を押すと、その場で〇（施術した）がつきます。× は理由を選ぶとつきます（もう一度押すと直せます）。<br>予定を変えたいときは、事務所に連絡してください。事務所で変えると、ここにも出ます（↻ で最新にします）。</div>`;
+    <div class="hint" style="margin-top:12px">新しい患者さんは「📝 書類」の「新しい患者さんを登録する」から登録できます。<br>右の 〇 を押すと、その場で〇（施術した）がつきます。× は理由を選ぶとつきます（もう一度押すと直せます）。<br>予定を変えたいときは、事務所に連絡してください。事務所で変えると、ここにも出ます（↻ で最新にします）。</div>`;
 }
 
 async function doSave(op, msg){
@@ -446,8 +455,8 @@ const ACT = {
 /* ---------- 〇×表：予定を押して〇×をつける（パソコンの〇×表と同じ記録。×には理由も残す） ---------- */
 const WHY = ['通院のため', '施術者都合', '入院', '体調不良', '施設立ち入り不可（インフル・コロナ）'];
 const LONG = ['入院', '施設立ち入り不可（インフル・コロナ）'];   // 期間を選べる理由
-// その他＝自由に書ける理由（本人 2026-12-29）。「その他（書いた内容）」の形で残す。石坂さん・十川さんだけ（十川さんは本人 2026-12-29 追加）。全員に出すときは othOn を () => true にする
-const OTH = 'その他', OTH_MAX = 40, othOn = () => /^(石坂|十川)/.test(meName());
+// その他＝自由に書ける理由（本人 2026-12-29）。「その他（書いた内容）」の形で残す。全員に出す（本人 2026-12-29。はじめは石坂さん・十川さんだけだった）
+const OTH = 'その他', OTH_MAX = 40, othOn = () => true;
 const othText = w => { const m = /^その他（([\s\S]*)）$/.exec(w || ''); return m ? m[1] : ''; };
 const PERIOD = [[0, 'その日だけ'], [7, '1週間程度'], [14, '2週間程度'], [21, '3週間程度'], [30, '1か月程度']];
 const sp = s => String(s || '').replace(/\s+/g, '');
@@ -456,6 +465,7 @@ const routeName = n => String(n || '').replace(/\(生\)|（生）/g, '').trim();
 // ルート表の患者 → 書類（〇×表）の患者（書類作成アプリと同じ結びつけ方：ルート表の番号、なければ名前）
 function docsPid(rp){
   if (!data.docs || !rp) return null; const ps = data.docs.patients;
+  if (rp.nw){ const q = ps.find(x => 'd:' + x.id === rp.id); return q ? q.id : null; }
   const p = ps.find(x => x.routeId === rp.id); if (p) return p.id;
   const same = ps.filter(x => nmKey(x.name) === nmKey(routeName(rp.name))), free = same.filter(x => !x.routeId); if (free.length === 1 && same.length === 1) return free[0].id;
   const ok = same.filter(x => !x.routeId || !data.route.patients.some(r => r.id === x.routeId));   // 同じ名前の別の人（ルート表のほかの番号に結びついている人）には入れない
@@ -505,14 +515,25 @@ function hoTh(d, pid, mk){
   out = out.filter((s, i) => out.findIndex(q => q.t === s.t) === i);
   const i = out.findIndex(s => s.d.startsWith(me)); return i > 0 ? out[i].t : '';
 }
+function newFirst(d, pid, ds, mark, was){
+  const p = (d.patients || []).find(x => x.id === pid), np = p && (p.newP || p.nw), me = d.meta ? d.meta.staff : d.me; if (!np || np.off || np.by !== me) return;
+  const lock = m => d.meta ? lockedIn(d, m + '-01') : (d.subm || []).includes(m), end = d.meta ? (p.end || {}).date || '' : p.end || '', c = [];
+  for (const r of d.maru) if (r.pid === pid) for (const k of Object.keys(r.d || {})) if (isO(r.d[k])) c.push({ r, k, ds:r.month + '-' + p2(+k) });
+  if (!c.length) return; c.sort((a, b) => a.ds < b.ds ? -1 : a.ds > b.ds ? 1 : 0);
+  const put = (x, m) => { if (x.r.d[x.k] === m || lock(x.r.month)) return; x.r.d[x.k] = m; x.r.u = Date.now(); x.r.fu = { ...(x.r.fu || {}), ['d.' + x.k]:x.r.u }; };
+  const man = (mark === '新' && c[0].ds !== ds) || (mark === '〇' && was === '新'), keep = man ? (mark === '新' ? ds : '') : c[0].ds;   // 手で「新」を動かした・はずした → この人の自動はやめる
+  if (man){ np.off = 1; if (d.meta) p.u = Date.now(); }
+  for (const x of c){ if (x.ds === keep){ if (x.r.d[x.k] === '〇') put(x, '新'); } else if (x.r.d[x.k] === '新') put(x, end === x.ds ? '終' : '〇'); }
+}
 function setMarks(d, pid, dates, mark, why){
+  let was0;
   const end = (((d.patients || []).find(x => x.id === pid) || {}).end || {}), endDs = typeof end === 'string' ? end : end.date || '';
   for (const ds of dates){
     const mk = ds.slice(0, 7), k = dayKey(ds);
     const th = d.meta ? hoTh(d, pid, mk) : '';   // d.meta があるのは、送る直前の最新のデータ（画面用の控えには担当名が無い）
     let r = d.maru.find(x => x.pid === pid && x.month === mk && (!d.meta || (x.th || '') === th));
     if (!r){ r = { id:'x:' + pid + ':' + mk + (th ? ':' + th : ''), pid, month:mk, d:{}, ...(th ? { th } : {}) }; d.maru.push(r); }
-    r.d ||= {}; const was = [r.d[k], (r.why || {})[k]];
+    r.d ||= {}; const was = [r.d[k], (r.why || {})[k]]; if (ds === dates[0]) was0 = was[0];
     if (ds !== dates[0] && isO(r.d[k])) continue;   // 期間の中で、もう〇がついている日はそのまま
     if (mark) r.d[k] = mark === '〇' && endDs === ds ? '終' : mark; else delete r.d[k];
     if (mark === '×' && why) r.why = { ...(r.why || {}), [k]:why };
@@ -520,6 +541,7 @@ function setMarks(d, pid, dates, mark, why){
     r.u = Date.now();   // fu＝1日ごとの直した時刻（パソコンで別の日を直していても、どちらも残る）
     r.fu = { ...(r.fu || {}) }; if (r.d[k] !== was[0]) r.fu['d.' + k] = r.u; if ((r.why || {})[k] !== was[1]) r.fu['why.' + k] = r.u;
   }
+  newFirst(d, pid, dates[0], mark, was0);
 }
 const lineUrl = t => 'https://line.me/R/share?text=' + encodeURIComponent(t);   // 文章を入れてLINEを開く（送り先は本人が選ぶ。自動で送る仕組みは中止：本人 2026-12-19）
 // 予定の × を知らせる文（時間は入れない。名前は名字だけ、同じ施設に同じ名字の人がいるときはフルネーム）
@@ -691,7 +713,7 @@ async function saveMarkFor(rpid, dates, mark, why, msg){
   if (mark){ dates = dates.filter(x => !afterEnd(rp, x)); if (!dates.length) return toast('終了日より後の日です'); }
   if (busy) return toast('いま読み込み中です。少し待ってください');
   const before = JSON.stringify(data.docs.maru || []), wasX = new Set(dates.filter(x => markOf(pid, x).m === '×'));
-  data.docs.maru ||= []; setMarks(data.docs, pid, dates, mark, why); render();
+  data.docs.maru ||= []; setMarks(data.docs, pid, dates, mark, why); render(); if (mark === '〇' && markOf(pid, dates[0]).m === '新') msg = '初回なので「新」をつけました（1回と数えます）';
   if (!(await doSave(d => { const l = dates.find(x => lockedIn(d, x)); if (l) throw new Error(lockMsg(l)); setMarks(d, pid, dates, mark, why); }, msg))){ data.docs.maru = JSON.parse(before); render(); return; }
   // 今日からあとの休みを入れた・消したときは、LINEで知らせるボタンを出す
   const up = dates.filter(x => x >= todayStr() && (mark === '×' ? markOf(pid, x).m === '×' : wasX.has(x)));

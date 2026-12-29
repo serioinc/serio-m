@@ -306,6 +306,24 @@ body.simple #dlg{font-size:17px}
 .s-pt{display:flex;align-items:center;gap:12px;text-align:left;font-size:19px;padding:8px 12px;border:1px solid #e3e8ef;border-radius:8px;background:#f8fafc;cursor:pointer}
 .s-pt span{font-size:15px;color:#6b7280;min-width:44px}
 .s-pt.off{opacity:.55}
+.s-line{display:flex;gap:8px;align-items:stretch}
+.s-line .s-pt{flex:1;min-width:0}
+.s-tag{font-size:13px;font-weight:700;padding:2px 8px;border-radius:8px;background:#eceff3;color:#4b5563;white-space:nowrap}
+.s-tag.sub{background:#e3f0ff;color:#1f5fb8}
+.s-mk{width:58px;border:2px solid #cfd6df;border-radius:10px;background:#fff;color:#9aa3af;font-size:24px;font-weight:700;line-height:1.05;cursor:pointer;padding:2px}
+.s-mk.o.on{background:#1d6b3a;border-color:#1d6b3a;color:#fff}
+.s-mk.x{width:74px}
+.s-mk.x.on{background:#c0392b;border-color:#c0392b;color:#fff}
+.s-mk small{display:block;font-size:11px;font-weight:400;overflow:hidden;white-space:nowrap}
+.s-all{display:block;width:100%;max-width:760px;font-size:19px;font-weight:700;padding:13px;margin:0 0 12px;border-radius:12px;border:0;background:#1f6f5c;color:#fff;cursor:pointer}
+.s-nav{display:flex;align-items:center;gap:10px;max-width:760px;margin:4px 0 8px}
+.s-nav .d{flex:1;text-align:center;font-size:24px;font-weight:700}
+.s-nav button{font-size:16px;padding:9px 14px;border-radius:10px}
+.s-week{display:grid;grid-template-columns:repeat(7,1fr);max-width:760px}
+.s-week button{min-width:0}
+.s-week button b{display:block;font-size:22px}
+.s-why button{display:block;width:100%;text-align:left;font-size:17px;padding:11px 14px;margin-bottom:8px;border-radius:10px}
+.s-why button.on{border-color:#c0392b;background:#fdeeee;font-weight:700}
 .s-move{max-width:760px;font-size:15px;color:#6b7280;padding:6px 0 6px 30px}
 .s-h{font-size:17px;color:#6b7280;margin:18px 0 6px}
 .s-list{display:flex;flex-direction:column;gap:8px;max-width:760px}
@@ -1055,32 +1073,100 @@ function staffSettingsHTML(){
     <p class="hint">このアプリには、${esc(STAFF)}さんの訪問予定・患者・休みだけが入っています。見るだけで、予定は変えられません（変更は事務所に連絡してください）。</p></div></div>`;
 }
 // 施術者用：曜日を選ぶと、その日に回る順番が大きく出る
+/* 施術者の予定（日付ごと）。〇×もここで付けられる（本人 2026-12-29「PCだとその日の〇×はいれられませんか」→「作って」）。スマホの「予定」と同じ決まり。
+   〇×の記録は書類の側（maruApi）が持つ。この画面は表示とボタンだけ */
+const maruA = () => { try { return HUB ? HUB.win('docs').maruApi || null : null; } catch(e){ return null; } };
+const offHit = (o, v) => !o.part || (o.part === '午前' ? v.start < 720 : v.start >= 720);
+const offFor = (o, pid) => !(o.pids && o.pids.length) || o.pids.includes(pid);
+function staffPlan(ds){   // その日の訪問（休み・振替を入れた形）
+  const ok = v => { const p = P.get(v.patientId); return p && !isInactive(p) && !(finDate(p) && finDate(p).slice(0, 7) < ds.slice(0, 7)); };   // 終了した方は、その月の間だけ残す
+  const on = o => ds >= o.from && ds <= (o.to || o.from), mine = S.visits.filter(v => v.therapist === STAFF), offs = S.offs.filter(o => o.therapist === STAFF && on(o));
+  const items = mine.filter(v => v.day === wd(pd(ds)) && ok(v)).map(v => ({ ...v, vid:v.id, off:offs.find(o => offHit(o, v) && offFor(o, v.patientId)) }));
+  for (const o of S.offs){ if (o.therapist !== STAFF || o.sub !== ds) continue;   // 振替：休んだ日の分をこの日に
+    const vs = mine.filter(v => v.day === wd(pd(o.from)) && offHit(o, v) && offFor(o, v.patientId) && ok(v)), base = Math.min(...vs.map(v => v.start));
+    for (const v of vs){ const st = hasSubT(o) ? +o.subStart + (v.start - base) : v.start; items.push({ ...v, id:v.id + '@' + o.id, vid:v.id, start:st, end:st + (v.end - v.start), sub:o }); } }
+  items.sort((a, b) => a.start - b.start);
+  return { items, offs, closure:S.offs.find(o => !o.therapist && on(o)) };
+}
+const sIds = () => new Set(S.patients.map(p => p.id));
+// 施術者が自分で登録して、まだルート表に入っていない患者さん（書類の側から。patientId は 'd:' + 書類の患者id）
+const sExtra = ds => { const a = maruA(); if (!a || !a.extra) return []; const on = new Set(S.visits.filter(v => v.therapist === STAFF).map(v => v.patientId));
+  return a.extra(ds, S.patients.filter(p => on.has(p.id) && !isInactive(p))).map(x => ({ ...x, patientId:'d:' + x.id })); };
+const sPt = pid => String(pid).startsWith('d:') ? maruA().info(pid.slice(2)) : { name:P.get(pid).name, days:S.visits.filter(v => v.therapist === STAFF && v.patientId === pid).map(v => v.day) };
+const sPid = (pid, ds) => { if (String(pid).startsWith('d:')) return pid.slice(2); const a = maruA(), p = P.get(pid); return a && p ? a.pid(p, sIds(), ds) : null; };
+const sWhy = w => { const m = /^その他（([\s\S]*)）$/.exec(w || ''); return m ? [...m[1]].slice(0, 5).join('') : /^施設/.test(w) ? '立入不可' : /^施術者/.test(w) ? '都合' : String(w || '').replace(/のため$/, '').replace(/（.*$/, '').replace(/^体調不良$/, '体調'); };
+function sMkBtns(x, ds, lock){
+  const a = maruA(); if (!a) return ''; const id = sPid(x.patientId, ds); if (!id) return '<span class="hint" style="align-self:center;font-size:13px;width:140px">〇×表にまだ入っていません</span>';
+  const k = a.get(id, ds); if (k.end && !k.m) return '';
+  const nm = esc(sPt(x.patientId).name), dis = lock ? 'disabled' : '';
+  return `<button class="s-mk o ${k.o ? 'on' : ''}" data-act="sMkO" data-v="${esc(x.patientId)}" ${dis} aria-pressed="${k.o}" aria-label="${nm} 様 〇（施術した）">${k.o ? k.m : '〇'}</button>
+    <button class="s-mk x ${k.m === '×' ? 'on' : ''}" data-act="sMkX" data-v="${esc(x.patientId)}" ${dis} aria-pressed="${k.m === '×'}" aria-label="${nm} 様 ×（お休み）" title="${esc(k.why)}">×${k.m === '×' && k.why ? `<small>${esc(sWhy(k.why))}</small>` : ''}</button>`;
+}
+function sAllTargets(ds, items){   // 全部〇の対象：休みの人・もう〇か×がある人は入れない
+  const a = maruA(), out = new Map(); if (!a) return []; for (const x of items){ if (x.off) continue; const id = sPid(x.patientId, ds); if (!id || out.has(id)) continue; const k = a.get(id, ds); if (!k.m && !k.end) out.set(id, sPt(x.patientId).name); }
+  return [...out].map(([id, name]) => ({ id, name }));
+}
 function viewStaffDay(){
   if (!S.visits.length) return '<div class="panel empty" style="font-size:17px">まだ事務所から予定が届いていません。「設定」でフォルダを選んでください。</div>';
-  const today = wd(new Date());
-  if (ui.sday == null || ui.sday > 5) ui.sday = today > 5 ? 0 : today;
-  const d = ui.sday;
-  const chips = DAYS.slice(0, 6).map((n, i) => `<button class="${i === d ? 'on' : ''}" data-act="sDay" data-v="${i}">${n}${i === today ? '<small>今日</small>' : ''}</button>`).join('');
-  const vs = visitsOf(v => v.therapist === STAFF && v.day === d);
-  const runs = runsOf(vs), moves = movesOf(vs);
+  const td = todayStr(), ds = ui.sdate ||= td, mon = addDays(ds, -wd(pd(ds))), D = pd(ds), a = maruA(), lock = a ? a.lock(ds) : '';
+  const week = [...Array(7)].map((_, i) => { const d = addDays(mon, i), n = staffPlan(d).items.filter(x => !x.off).length + sExtra(d).length;
+    return `<button class="${d === ds ? 'on' : ''}" data-act="sDay" data-v="${d}">${DAYS[i]}<b>${+d.slice(8)}</b>${d === td ? '<small>今日</small>' : `<span style="font-size:12px;opacity:.75">${n ? n + '件' : '－'}</span>`}</button>`; }).join('');
+  const { items:vs, offs, closure } = staffPlan(ds), runs = runsOf(vs), moves = movesOf(vs), whole = offs.find(o => !o.part && !(o.pids && o.pids.length));
   let h = '';
   runs.forEach((r, i) => {
     if (i){ const m = moves.find(x => x.toId === r.firstId); if (m && (m.need !== 0 || m.short)) h += `<div class="s-move">↓ 移動${m.need != null ? ' 約' + m.need + '分' : ''}</div>`; }
-    const c = facColor(r.fac);
-    const pv = vs.filter(v => { const p = P.get(v.patientId); return p && !isInactive(p) && placeOf(p) === r.pl && v.start >= r.start && v.end <= r.end; });
+    const c = facColor(r.fac), pv = vs.filter(v => placeOf(P.get(v.patientId)) === r.pl && v.start >= r.start && v.end <= r.end);
     h += `<div class="s-run"><div class="s-time">${fmt(r.start)}<small>〜${fmt(r.end)}</small></div><div class="s-body">
       <div class="s-fac" style="background:${c.bg};color:${c.ink};border-color:${c.bd}">${esc(r.fac)}</div>
-      ${pv.map(v => `<button class="s-pt" data-act="openVisit" data-v="${v.id}"><span>${fmt(v.start)}</span>${esc(P.get(v.patientId).name)} 様${finDate(P.get(v.patientId)) ? `<em class="st" style="font-style:normal">${esc(stText(P.get(v.patientId)))}</em>` : ''}</button>`).join('')}</div></div>`;
+      ${pv.map(v => { const p = P.get(v.patientId), past = finDate(p) && finDate(p) < ds; return `<div class="s-line"><button class="s-pt ${v.off || past ? 'off' : ''}" data-act="openVisit" data-v="${esc(v.vid)}"><span>${fmt(v.start)}</span>${esc(p.name)} 様${finDate(p) ? `<em class="st" style="font-style:normal">${esc(stText(p))}</em>` : ''}${v.off ? '<i class="s-tag" style="font-style:normal">休み</i>' : v.sub ? `<i class="s-tag sub" style="font-style:normal">振替（${md(v.sub.from)}の分）</i>` : ''}</button>${sMkBtns(v, ds, lock)}</div>`; }).join('')}</div></div>`;
   });
-  const rest = vs.filter(v => isInactive(P.get(v.patientId)));
-  const td = todayStr(), up = S.offs.filter(o => (o.to || o.from) >= td).sort((a, b) => a.from < b.from ? -1 : 1).slice(0, 3);
-  return `<div class="dchips">${chips}</div>
+  const rest = S.visits.filter(v => v.therapist === STAFF && v.day === wd(D) && isInactive(P.get(v.patientId)));
+  const up = S.offs.filter(o => (o.to || o.from) >= td).sort((x, y) => x.from < y.from ? -1 : 1).slice(0, 3), ex = whole || closure ? [] : sExtra(ds), t = lock ? [] : sAllTargets(ds, vs.concat(ex));
+  if (ex.length) h += `<div class="s-h">🆕 新しく登録した方</div><div class="s-body" style="max-width:760px">${ex.map(x => `<div class="s-line"><div class="s-pt" style="cursor:default"><span>${x.start == null ? '時間未定' : fmt(x.start)}</span>${esc(x.name)} 様（${esc(x.facility)}）</div>${sMkBtns(x, ds, lock)}</div>`).join('')}<div class="hint">事務所がルート表に入れると、上の予定の中に出ます。はじめての〇は「新」になります。</div></div>`;
+  return `<div class="s-nav"><button data-act="sDay" data-v="${addDays(ds, -7)}">◀ 前の週</button><div class="d">${D.getMonth() + 1}月${D.getDate()}日（${DAYS[wd(D)]}）${ds === td ? ' <span style="color:#d1242f;font-size:17px">今日</span>' : ''}</div><button data-act="sDay" data-v="${addDays(ds, 7)}">次の週 ▶</button></div>
+    <div class="dchips s-week" style="margin-bottom:10px">${week}</div>
+    ${ds !== td ? `<div style="margin:0 0 12px"><button data-act="sDay" data-v="${td}">今日にもどる</button></div>` : ''}
     ${up.length ? `<div class="s-offs">🗓 この先の休み：${up.map(o => esc(o.therapist ? offDates(o) + 'お休み' : offLabel(o))).join('　／　')}</div>` : ''}
-    <div class="s-day">${DAYS[d]}曜日に回る順番</div>
-    ${h || '<div class="panel empty" style="font-size:17px;max-width:760px">この曜日の予定はありません</div>'}
+    ${closure ? `<div class="s-offs">🚫 ${esc(closure.note || '休業')}（医院の休み）</div>` : ''}${whole ? `<div class="s-offs">この日はお休みです${whole.sub ? `（振替 → ${md(whole.sub)}）` : ''}</div>` : ''}
+    ${lock ? `<div class="s-offs">🔒 ${esc(lock)}</div>` : ''}
+    ${t.length ? `<button class="s-all" data-act="sMkAll">〇 この日の予定を全部〇にする（${t.length}人）</button>` : ''}
+    ${h || '<div class="panel empty" style="font-size:17px;max-width:760px">この日の予定はありません</div>'}
     ${rest.length ? `<div class="s-h">お休み中・入院中などの方</div><div class="s-body" style="max-width:760px">${rest.map(v => { const p = P.get(v.patientId); return `<button class="s-pt off" data-act="openVisit" data-v="${v.id}"><span>${fmt(v.start)}</span>${esc(p.name)} 様（${esc(p.status)}）</button>`; }).join('')}</div>` : ''}
-    <div class="hint" style="margin-top:14px;font-size:15px">名前を押すと、くわしい内容が見られます。予定を変えたいときは事務所に連絡してください。</div>
+    <div class="hint" style="margin-top:14px;font-size:15px">${a ? '右の 〇（施術した）・×（お休み）を押すと、〇×表に入ります。もう一度押すと直せます。<br>' : ''}名前を押すと、くわしい内容が見られます。予定を変えたいときは事務所に連絡してください。</div>
     <div style="margin-top:12px"><button data-act="printOne">🖨 1週間分を印刷</button></div>`;
+}
+function sSet(ids, dates, mark, why, msg, only){ try { maruA().set(ids, dates, mark, why, only); toast(msg); } catch(e){ alert(e.message); } render(); }
+function sMkO(pid){
+  const ds = ui.sdate, a = maruA(), id = sPid(pid, ds); if (!id) return; const k = a.get(id, ds), nm = sPt(pid).name;
+  if (k.o){ if (confirm(`${nm} 様の「${k.m}」を消しますか？`)) sSet([id], [ds], '', '', `${k.m}を消しました`); return; }
+  if (ds > todayStr() && !confirm('まだ先の日です。〇をつけますか？')) return;
+  sSet([id], [ds], '〇', '', '〇をつけました'); if (a.get(id, ds).m === '新') toast('初回なので「新」をつけました（1回と数えます）');
+}
+function sMkAll(){
+  const ds = ui.sdate, pl = staffPlan(ds), t = sAllTargets(ds, pl.items.concat(pl.closure || pl.offs.some(o => !o.part && !(o.pids && o.pids.length)) ? [] : sExtra(ds))); if (!t.length) return;
+  if (!confirm(`${md(ds)} の予定を全部〇にしますか？（${t.length}人）${ds > todayStr() ? '\n\nまだ先の日です。' : ''}\n\n${t.map(x => '・' + x.name).join('\n')}\n\n休みの人と、もう〇か×がついている人はそのままです。`)) return;
+  sSet(t.map(x => x.id), [ds], '〇', '', `${t.length}人に〇をつけました`, true);
+}
+// ×：理由を選ぶ（入院・施設立ち入り不可は期間も選べる）
+function sMkX(pid){
+  const ds = ui.sdate, a = maruA(), id = sPid(pid, ds); if (!id) return; const k = a.get(id, ds), p = sPt(pid), isX = k.m === '×', now = isX ? `<div style="margin-bottom:10px">今：<b style="color:#c0392b">×</b>　${esc(k.why)}</div>` : '';
+  const ttl = `${esc(p.name)} 様　${md(ds)}`, done = (dates, why, msg) => { dlg.close(); sSet([id], dates, '×', why, msg); }, each = (q, f) => dlg.querySelectorAll(q).forEach(b => b.onclick = () => f(b.dataset.w));
+  const foot = '<span class="spacer"></span><button data-close>やめる</button>', back = '<button id="sBack">◀ もどる</button>';
+  const first = () => { if (dlg.open) dlg.close();
+    openDialog(ttl, `<div class="s-why" style="width:min(440px,86vw)">${now}<div style="margin:0 0 10px"><b>× の理由を選んでください</b></div>${a.why.map(w => `<button data-w="${esc(w)}" class="${isX && k.why.startsWith(w) ? 'on' : ''}">${esc(w)}${a.long.includes(w) ? ' <span class="hint">（期間を選べます）</span>' : ''}</button>`).join('')}${a.oth() ? `<button id="sOth" class="${isX && /^その他/.test(k.why) ? 'on' : ''}">その他 <span class="hint">（自由に書けます）</span></button>` : ''}</div>`, (isX ? '<button class="danger" id="sDel">×を消す</button>' : '') + foot);
+    each('[data-w]', w => a.long.includes(w) ? per(w) : done([ds], w, `×（${w}）をつけました`));
+    const o = dlg.querySelector('#sOth'), d = dlg.querySelector('#sDel'); if (o) o.onclick = oth; if (d) d.onclick = () => { dlg.close(); sSet([id], [ds], '', '', '×を消しました'); }; };
+  const oth = () => { dlg.close(); const m = /^その他（([\s\S]*)）$/.exec(k.why || '');
+    openDialog(ttl, `<div style="width:min(440px,86vw)"><b>× の理由を書いてください</b><input id="sOthIn" type="text" maxlength="40" autocomplete="off" value="${esc(isX && m ? m[1] : '')}" placeholder="例：ご家族と外出" style="width:100%;box-sizing:border-box;font-size:18px;padding:11px;margin:10px 0 6px"><div class="hint">40文字まで。事務所の〇×表にも出ます。</div></div>`, back + '<span class="spacer"></span><button class="primary" id="sOthOk">この理由で × をつける</button>');
+    const i = dlg.querySelector('#sOthIn'), ok = () => { const t = i.value.replace(/\s+/g, ' ').trim(); if (!t){ toast('理由を書いてください'); i.focus(); return; } done([ds], `その他（${t}）`, `×（${t}）をつけました`); };
+    dlg.querySelector('#sOthOk').onclick = ok; dlg.querySelector('#sBack').onclick = first; i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); ok(); } }; i.focus(); };
+  const per = w => { dlg.close();
+    openDialog(ttl, `<div class="s-why" style="width:min(440px,86vw)"><b>${esc(w)}：どのくらいの期間ですか？</b><div class="hint" style="margin:6px 0 10px">選ぶと、その間の訪問日にも × が入ります（もう〇がついている日はそのまま）。わからなければ「その日だけ」。</div>${a.period.map(([n, l]) => `<button data-w="${n}">${l}</button>`).join('')}</div>`, back + foot);
+    dlg.querySelector('#sBack').onclick = first;
+    each('[data-w]', n => { n = +n; const days = new Set(p.days), dates = [ds]; for (let i = 1; i < n; i++){ const d = addDays(ds, i); if (days.has(wd(pd(d)))) dates.push(d); }
+      const why = n ? `${w}（${a.period.find(x => x[0] === n)[1]}）` : w; if (dates.length > 1 && !confirm(`${md(dates[0])}〜${md(dates[dates.length - 1])} の訪問日 ${dates.length}日分に × （${why}）を入れますか？`)) return;
+      done(dates, why, dates.length > 1 ? `× を ${dates.length}日分 つけました` : `×（${why}）をつけました`); }); };
+  first();
 }
 function viewStaffCal(){
   const cs = S.calendars || [];
@@ -1925,7 +2011,7 @@ function openPatient(id, seedVisit, pre){
     for (const v of oldVisits){ const k = v.therapist+'|'+v.start+'|'+v.end; if (!m.has(k)) m.set(k, { therapist:v.therapist, start:v.start, end:v.end, days:[] }); m.get(k).days.push(v.day); }
     lines = [...m.values()]; }
   if (seedVisit) lines.push({ therapist:seedVisit.therapist, start:seedVisit.start, end:seedVisit.end, days:[...seedVisit.days] });
-  if (!lines.length) lines.push({ therapist: (pre && therapistNames().includes(pre.therapist)) ? pre.therapist : ui.therapist, start: 9*60, end: 9*60 + SLOT, days:(pre && pre.days || []).filter(d => d < 6) });
+  if (!lines.length) lines.push({ therapist: (pre && therapistNames().includes(pre.therapist)) ? pre.therapist : ui.therapist, start: pre && pre.start != null ? pre.start : 9*60, end: pre && pre.end != null ? pre.end : 9*60 + SLOT, days:(pre && pre.days || []).filter(d => d < 6) });
 
   const body = `<datalist id="flist">${S.facilities.map(f=>`<option value="${esc(f.name)}">`).join('')}</datalist>
     <div class="form">
@@ -2608,7 +2694,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && el.tagName !== 'SELECT' && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA'){
     const a = el.dataset.act, v = el.dataset.v;
-    if (STAFF && !['sCalM','sCalK','sCalPrint','pickT','sDay','printOne','offMonth','openVisit','openPatient','syncChoose','syncResume','syncStop','goSettings'].includes(a)) return;
+    if (STAFF && !['sCalM','sCalK','sCalPrint','pickT','sDay','sMkO','sMkX','sMkAll','printOne','offMonth','openVisit','openPatient','syncChoose','syncResume','syncStop','goSettings'].includes(a)) return;
     if (VIEW && !['pickT','pickD','pickF','facMode','pickCal','offMonth','openVisit','openPatient','mLogout','mT','mT2','mT3','mD','mM','mZoom','mInfo'].includes(a)) return;
     if (a === 'mT3'){ ui.therapist = v; ui.tab = 'therapist'; ui.mday = wd(mNow()) > 5 ? 0 : wd(mNow()); render(); window.scrollTo(0, 0); return; }
     if (a === 'mM'){ ui.mmonth = v; render(); return; }
@@ -2617,7 +2703,8 @@ document.addEventListener('click', e => {
     if (a === 'mT' || a === 'mT2'){ ui.therapist = v; if (a === 'mT2') ui.tab = 'therapist'; render(); window.scrollTo(0, 0); return; }
     if (a === 'mD'){ ui.mday = v === 'all' || v === 'sheet' ? v : +v; render(); window.scrollTo(0, 0); return; }
     if (a === 'mInfo') return staffInfo(v);
-    if (a === 'sDay'){ ui.sday = +v; render(); return; }
+    if (a === 'sDay'){ ui.sdate = v; render(); return; }
+    if (a === 'sMkO') return sMkO(v); if (a === 'sMkX') return sMkX(v); if (a === 'sMkAll') return sMkAll();
     if (a === 'pickT'){ ui.therapist = v; render(); }
     else if (a === 'pickD'){ ui.day = +v; render(); }
     else if (a === 'printOne') doPrint(therapistPage(ui.therapist));
@@ -2805,6 +2892,7 @@ const HUB = (() => { try { return window.parent !== window && parent.SERIO_HUB ?
 function hubNotify(){ if (!HUB) return; clearTimeout(hubNotify.t); hubNotify.t = setTimeout(() => { try { HUB.changed('route'); } catch(e){} }, 400); }
 if (HUB) document.body.classList.add('in-hub');
 window.HUB_ROOT = root => SyncMove.useRoot(root);
+window.onMaruChanged = () => { clearTimeout(onMaruChanged.t); onMaruChanged.t = setTimeout(() => { if (STAFF && ui.tab === 'therapist' && !dlg.open) render(); }, 120); };   // 〇×が変わったとき（書類の側から）
 window.HUB_GO = tab => { ui.tab = tab; render(); window.scrollTo(0, 0); };
 window.routeApi = {
   data: () => S,
@@ -2844,7 +2932,7 @@ if (STAFF){                                        // 施術者用：見る画�
   document.querySelectorAll('#tabs button').forEach(b => { if (!STAFF_TABS.includes(b.dataset.tab)) b.style.display = 'none'; });
   document.body.classList.add('simple');
   $('#tabs [data-tab="therapist"]').textContent = '📅 予定'; $('#tabs [data-tab="offs"]').textContent = '休み'; $('#tabs [data-tab="facility"]').textContent = '🗓 施設カレンダー'; $('#tabs [data-tab="settings"]').textContent = '設定';
-  $('#undoBtn').style.display = 'none'; ui.tab = 'therapist'; ui.sday = null;
+  $('#undoBtn').style.display = 'none'; ui.tab = 'therapist'; ui.sdate = null;
 }
 if (VIEW){
   document.title = 'セリオ ルート表（事務所・見るだけ）'; $('.brand').textContent = 'セリオ ルート表（見るだけ）';
